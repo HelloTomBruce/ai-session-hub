@@ -13,7 +13,6 @@ import Database from 'better-sqlite3'
 // HUB_HOME 与服务端共用同一数据目录约定，便于测试/演示用临时目录隔离
 const DB_DIR = process.env.HUB_HOME || path.join(os.homedir(), '.session-hub')
 const DB_PATH = path.join(DB_DIR, 'session-hub.db')
-const GRAFEO_PATH = path.join(DB_DIR, 'memory.grafeo')
 const API_BASE = process.env.SESSION_HUB_URL || 'http://localhost:3877'
 
 // ANSI Colors
@@ -94,10 +93,11 @@ async function cmdStatus() {
       console.log(`自动收割:   ${gray('未初始化')}`)
     }
 
-    // 记忆图谱统计
-    if (fs.existsSync(GRAFEO_PATH)) {
-      console.log(`记忆图谱:   ${green('● 就绪')} (~/.session-hub/memory.grafeo)`)
-    } else {
+    // 记忆图谱统计（RFC-001 后存于 SQLite memories 表）
+    try {
+      const memCount = db.prepare('SELECT COUNT(*) as c FROM memories').get().c
+      console.log(`记忆图谱:   ${green('● 就绪')} (${memCount} 条记忆)`)
+    } catch {
       console.log(`记忆图谱:   ${gray('○ 未生成')}`)
     }
   } finally {
@@ -130,44 +130,43 @@ async function cmdRecall(query = '', typeFilter = null) {
     }
   }
 
-  // 离线直读模式
-  if (!fs.existsSync(GRAFEO_PATH)) {
-    console.log(yellow('\n未找到记忆库 (~/.session-hub/memory.grafeo)。建议启动 session-hub 后执行 `hub harvest` 提炼知识。\n'))
+  // 离线直读模式（RFC-001：记忆存于 SQLite memories 表）
+  if (!fs.existsSync(DB_PATH)) {
+    console.log(yellow('\n未找到本地记忆库 (~/.session-hub/session-hub.db)。建议启动 session-hub 后执行 `hub harvest` 提炼知识。\n'))
     return
   }
 
   try {
-    const { GrafeoDB } = await import('@grafeo-db/js')
-    const db = GrafeoDB.open(GRAFEO_PATH)
-    const cypher = `
-      MATCH (m:Memory)
-      RETURN m.id as id, m.title as title, m.type as type, m.summary as summary, m.confidence as confidence, m.tagsJson as tagsJson
-      LIMIT 20
-    `
-    const res = await db.execute(cypher)
-    const rows = (res && typeof res.rows === 'function' ? res.rows() : []) || []
-    const results = []
-
-    for (const row of rows) {
-      const [id, title, type, summary, confidence] = row || []
-      if (typeFilter && type !== typeFilter) continue
-      const titleStr = String(title || '')
-      const summaryStr = String(summary || '')
-      if (query) {
-        const text = `${titleStr} ${summaryStr}`.toLowerCase()
-        if (!text.includes(query.toLowerCase())) continue
+    const db = new Database(DB_PATH, { readonly: true })
+    try {
+      const rows = db.prepare(`
+        SELECT id, title, type, summary, confidence FROM memories
+        WHERE status != 'draft'
+          AND id NOT IN (SELECT to_id FROM memory_edges WHERE type = 'SUPERSEDES')
+        ORDER BY updated_at DESC LIMIT 200
+      `).all()
+      const results = []
+      for (const row of rows) {
+        if (typeFilter && row.type !== typeFilter) continue
+        const titleStr = String(row.title || '')
+        const summaryStr = String(row.summary || '')
+        if (query) {
+          const text = `${titleStr} ${summaryStr}`.toLowerCase()
+          if (!text.includes(query.toLowerCase())) continue
+        }
+        results.push({
+          id: row.id,
+          title: titleStr,
+          type: String(row.type || 'Gotcha'),
+          summary: summaryStr,
+          confidence: Number(row.confidence) || 80
+        })
+        if (results.length >= 5) break
       }
-      results.push({
-        id,
-        title: titleStr,
-        type: String(type || 'Gotcha'),
-        summary: summaryStr,
-        confidence: Number(confidence) || 80
-      })
-      if (results.length >= 5) break
+      displayMemories(results)
+    } finally {
+      db.close()
     }
-
-    displayMemories(results)
   } catch (err) {
     console.log(yellow(`\n离线读取记忆库受限: ${err.message}`))
     console.log(gray(`建议在 session-hub 目录执行 'pnpm dev' 启动中枢服务以获得最佳体验。\n`))

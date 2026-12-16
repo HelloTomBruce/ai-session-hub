@@ -500,7 +500,7 @@ const backUrl = computed(() => {
       :session-title="session?.title"
     />
 
-    <!-- Grafeo Memory Extraction Modal -->
+    <!-- Memory Extraction Modal -->
     <ExtractMemoryModal
       v-model:open="isExtractMemoryModalOpen"
       :session="session"

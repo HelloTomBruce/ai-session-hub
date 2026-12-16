@@ -100,57 +100,65 @@ export class PiPlugin implements SessionPlugin {
         const fullPDir = path.join(this.baseDir, pDir)
         if (!fs.statSync(fullPDir).isDirectory()) continue
 
-        const files = fs.readdirSync(fullPDir)
-        for (const file of files) {
-          if (file.endsWith('.jsonl')) {
-            const filePath = path.join(fullPDir, file)
-            try {
-              const stat = fs.statSync(filePath)
-              const lines = this.readJsonl<PiLine>(filePath)
+        // 递归收集会话文件：新版 pi CLI 布局为
+        // <项目>/<时间戳_会话id>/<子会话id>/run-0/session.jsonl（可能任意深度），
+        // 同时兼容旧版平铺 <项目>/<id>.jsonl。注意排除 subagent-artifacts 下的
+        // *_transcript.jsonl（它们不是会话；之前递归扫描把它们误当成了会话）。
+        const relFiles = fs.readdirSync(fullPDir, { recursive: true, encoding: 'utf-8' })
+        for (const relFile of relFiles) {
+          if (!relFile.endsWith('.jsonl')) continue
+          const fileName = path.basename(relFile)
+          const isFlatLegacy = !relFile.includes('/') && !relFile.includes('\\')
+          if (fileName !== 'session.jsonl' && !isFlatLegacy) continue
+          const filePath = path.join(fullPDir, relFile)
+          try {
+            const stat = fs.statSync(filePath)
+            const lines = this.readJsonl<PiLine>(filePath)
 
-              let id = file.replace('.jsonl', '')
-              let cwd = ''
-              let title = ''
-              let model = ''
-              let messageCount = 0
+            // 回退 id 必须全局唯一：新版所有会话文件名都是 session.jsonl，
+            // 用 basename 会在缺少 session 记录时全部碰撞；用相对路径去掉扩展名兜底
+            let id = relFile.replace(/\\/g, '/').replace(/\.jsonl$/, '')
+            let cwd = ''
+            let title = ''
+            let model = ''
+            let messageCount = 0
 
-              for (const parsed of lines) {
-                if (parsed.type === 'session') {
-                  id = parsed.id || id
-                  cwd = parsed.cwd || cwd
-                  if (parsed.title) title = parsed.title
-                } else if (parsed.type === 'custom_title' && parsed.title) {
-                  title = parsed.title
-                } else if (parsed.type === 'model_change') {
-                  model = parsed.modelId || model
-                } else if (parsed.type === 'message') {
-                  messageCount++
-                  if (!title && parsed.message?.role === 'user') {
-                    const text = typeof parsed.message.content === 'string'
-                      ? parsed.message.content
-                      : Array.isArray(parsed.message.content)
-                        ? parsed.message.content.find((c): c is PiTextPart => c.type === 'text')?.text || ''
-                        : ''
-                    if (text) title = text.slice(0, 100).replace(/\n/g, ' ')
-                  }
+            for (const parsed of lines) {
+              if (parsed.type === 'session') {
+                id = parsed.id || id
+                cwd = parsed.cwd || cwd
+                if (parsed.title) title = parsed.title
+              } else if (parsed.type === 'custom_title' && parsed.title) {
+                title = parsed.title
+              } else if (parsed.type === 'model_change') {
+                model = parsed.modelId || model
+              } else if (parsed.type === 'message') {
+                messageCount++
+                if (!title && parsed.message?.role === 'user') {
+                  const text = typeof parsed.message.content === 'string'
+                    ? parsed.message.content
+                    : Array.isArray(parsed.message.content)
+                      ? parsed.message.content.find((c): c is PiTextPart => c.type === 'text')?.text || ''
+                      : ''
+                  if (text) title = text.slice(0, 100).replace(/\n/g, ' ')
                 }
               }
-
-              sessions.push({
-                id,
-                cli: 'pi',
-                category: 'cli',
-                title: title || `Pi Session ${id.slice(0, 8)}`,
-                cwd: cwd || pDir.replace(/^--/, '/').replace(/--$/, '').replace(/-/g, '/'),
-                createdAt: stat.birthtimeMs || stat.ctimeMs,
-                updatedAt: stat.mtimeMs,
-                messageCount,
-                model,
-                rawLocation: filePath
-              })
-            } catch {
-              // skip unreadable session file
             }
+
+            sessions.push({
+              id,
+              cli: 'pi',
+              category: 'cli',
+              title: title || `Pi Session ${id.slice(0, 8)}`,
+              cwd: cwd || pDir.replace(/^--/, '/').replace(/--$/, '').replace(/-/g, '/'),
+              createdAt: stat.birthtimeMs || stat.ctimeMs,
+              updatedAt: stat.mtimeMs,
+              messageCount,
+              model,
+              rawLocation: filePath
+            })
+          } catch {
+            // skip unreadable session file
           }
         }
       }

@@ -52,7 +52,7 @@ export default defineEventHandler(async (event) => {
       let savedItem = null
       let dedupInfo = null
       if (autoSave && extracted.title && extracted.content) {
-        sendEvent('status', { message: '正在写入 Grafeo 图数据库...' })
+        sendEvent('status', { message: '正在写入 SQLite 记忆库...' })
         // 证据锚定处置：有引文但全部校验失败 → 编造嫌疑，降置信
         const draft = applyEvidenceVerdict(extracted, { sessionId: body.sessionId, platform: body.platform })
         const result = await memoryService.saveMemoryWithDedup(

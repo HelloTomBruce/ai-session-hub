@@ -1,12 +1,12 @@
 import { mcpLogger } from '../../mcp-logger'
-import { knowledgeService } from '../../knowledge-service'
+import { listVaultItems } from '../../knowledge-migration'
 
 import type { McpToolDefinition } from '../tool-types'
 
 export const SearchKnowledgeVaultTool: McpToolDefinition = {
   name: 'search_knowledge_vault',
   wrapsUntrusted: true,
-  description: '检索 Session Hub 知识金库 (Knowledge Vault) 中的架构决策(ADR)、避坑经验(Gotcha)、设计模式(Pattern)与里程碑(Milestone)',
+  description: '检索 Session Hub 知识金库 (Knowledge Vault) 中的架构决策(ADR)、避坑经验(Gotcha)、设计模式(Pattern)与里程碑(Milestone)。返回条目中 context/decision 仅旧金库结构化条目有值，原生记忆请读 rawMarkdown',
   inputSchema: {
     type: 'object',
     properties: {
@@ -35,7 +35,7 @@ export const SearchKnowledgeVaultTool: McpToolDefinition = {
     const tag = (args.tag as string) || ''
     const limit = Number(args.limit) || 10
 
-    const { items } = knowledgeService.listItems({
+    const { items } = await listVaultItems({
       type: type === 'all' ? undefined : type,
       search: query || undefined,
       tag: tag || undefined,

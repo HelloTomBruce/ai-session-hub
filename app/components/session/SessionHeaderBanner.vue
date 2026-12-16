@@ -93,7 +93,7 @@ const { toolStats, openToolDetails } = props.tool
           variant="solid"
           icon="i-lucide-brain"
           size="sm"
-          title="提取通用架构决策、排坑经验并存入 Grafeo 记忆图谱"
+          title="提取通用架构决策、排坑经验并存入记忆图谱"
           @click="onExtractMemory"
         >
           提炼记忆

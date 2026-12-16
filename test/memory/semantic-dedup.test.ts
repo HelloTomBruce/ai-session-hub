@@ -6,12 +6,11 @@ import fs from 'node:fs'
 // 标题去重只拦同规范化标题，同一主题换个措辞的标题即可绕过（历史上 Grafeo
 // 绑定主题曾存 3 份）。本文件验证 summary/content 相似度兜底路径。
 //
-// ⚠️ Grafeo 是独占锁库：node --test 按文件并行起进程，多个测试文件同时打开
-// 同一个 memory.grafeo 会 GRAFEO-X001 冲突。触达 Grafeo 的测试文件必须用独立
-// HUB_HOME 子目录，且必须在静态 import memory-service 之前设置环境变量
-// （grafeo-service 构造函数在模块加载期解析路径），故此处用动态 import。
+// node --test 按文件并行起进程：触达记忆存储的测试文件必须用独立 HUB_HOME 子目录，
+// 且在 import memory-service 之前设置环境变量，故此处用动态 import。
 
 process.env.HUB_HOME = '.test-hub/sem-dedup'
+process.env.HUB_EMBEDDING = 'off'
 fs.mkdirSync('.test-hub/sem-dedup', { recursive: true })
 
 const { memoryService } = await import('../../server/utils/memory-service')

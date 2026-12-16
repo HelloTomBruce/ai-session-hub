@@ -9,7 +9,7 @@ const TYPE_MAP: Record<string, ManualInsightInput['type']> = {
 }
 
 /**
- * 手工归档入口（复盘页 ADR 归档等）。Rubric v2 起统一写入 Grafeo 记忆图谱，
+ * 手工归档入口（复盘页 ADR 归档等）。Rubric v2 起统一写入记忆图谱，
  * knowledge_vault 不再接收写入；旧 GET/export 接口保持只读。
  */
 export default defineEventHandler(async (event) => {

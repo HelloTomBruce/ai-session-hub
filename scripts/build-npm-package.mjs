@@ -40,13 +40,8 @@ if (!fs.existsSync(serverPkgPath)) {
 }
 const serverPkg = JSON.parse(fs.readFileSync(serverPkgPath, 'utf-8'))
 
-// 平台专属二进制包不进发布 dependencies：@grafeo-db/js 自身的 optionalDependencies
-// 会在用户机器安装时按平台自动解析（darwin-arm64/-x64、linux-gnu/-musl、win32）
-const dependencies = {}
-for (const [name, ver] of Object.entries(serverPkg.dependencies || {})) {
-  if (/^@grafeo-db\/js-(darwin|linux|win32|sunos|android|freebsd)/.test(name)) continue
-  dependencies[name] = ver
-}
+// 发布 dependencies 直接取 Nitro 构建产物自带的权威外部化清单（精确版本）
+const dependencies = serverPkg.dependencies || {}
 
 // 清空旧 staging，装配新包
 fs.rmSync(dist, { recursive: true, force: true })

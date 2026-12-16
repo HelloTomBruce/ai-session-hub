@@ -76,7 +76,7 @@ const configs = [
   },
   {
     title: 'OpenCode CLI (~/.opencode/mcp.json)',
-    desc: '在 OpenCode 中配置跨会话与 Grafeo 记忆图谱增强',
+    desc: '在 OpenCode 中配置跨会话与记忆图谱增强',
     type: 'json',
     code: `{
   "mcp": {
@@ -162,30 +162,30 @@ const configs = [
 const exposedTools = [
   {
     name: 'recall_memories',
-    tag: 'Grafeo 记忆召回',
+    tag: '记忆召回',
     color: 'violet',
-    desc: '基于 Grafeo 图数据库按工作区路径、涉及的技术栈实体或关键词召回相关避坑指南、架构决策与最佳实践。返回摘要级信息（不含正文与代码片段），控制上下文占用。',
+    desc: '基于 SQLite 记忆库按工作区路径、涉及的技术栈实体或关键词召回相关避坑指南、架构决策与最佳实践。返回摘要级信息（不含正文与代码片段），控制上下文占用。',
     params: 'query, cwd, tech (技术实体数组), type, limit'
   },
   {
     name: 'get_memory',
-    tag: 'Grafeo 记忆详情',
+    tag: '记忆详情',
     color: 'violet',
     desc: '按 id 获取记忆的完整正文、代码片段与全部实体关联，与 recall_memories 的摘要级返回配套使用。',
     params: 'id (必需)'
   },
   {
     name: 'search_memory_graph',
-    tag: 'Grafeo 拓扑查询',
+    tag: '拓扑查询',
     color: 'violet',
-    desc: '查询 Grafeo 知识图谱的网络节点（Memory, Project, TechConcept, Problem）与拓扑关系边。',
+    desc: '查询 知识图谱的网络节点（Memory, Project, TechConcept, Problem）与拓扑关系边。',
     params: 'type, project, limit'
   },
   {
     name: 'save_memory',
-    tag: 'Grafeo 记忆沉淀',
+    tag: '记忆沉淀',
     color: 'violet',
-    desc: '允许外部 Agent 在解决难题或做出架构选型后，主动将经验、实体关系与规约存入 Grafeo 图谱。',
+    desc: '允许外部 Agent 在解决难题或做出架构选型后，主动将经验、实体关系与规约存入记忆图谱。',
     params: 'title (必需), content (必需), type, summary, projects, techConcepts, problems, tags'
   },
   {
@@ -220,7 +220,7 @@ const exposedTools = [
     name: 'capture_session_insight',
     tag: '资产沉淀 (写)',
     color: 'emerald',
-    desc: '允许外部 Agent 在解决复杂技术难题后，主动向 Session Hub 记忆图谱（Grafeo）写入一条技术决策或踩坑记录，自动去重。',
+    desc: '允许外部 Agent 在解决复杂技术难题后，主动向 Session Hub 记忆图谱写入一条技术决策或踩坑记录，自动去重。',
     params: 'title (必需), type (必需), summary (必需), solution (必需), tags'
   },
   {

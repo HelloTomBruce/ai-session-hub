@@ -7,7 +7,7 @@ import type { McpToolDefinition } from '../tool-types'
 
 export const SaveMemoryTool: McpToolDefinition = {
   name: 'save_memory',
-  description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到 Grafeo 记忆图谱中（解耦会话存续，永久保留）。走统一去重管线：同源会话/同标题高相似度原地更新，summary/content 高相似的换标题重复会被拦截（返回既有记忆，dedup=semantic-duplicate），内容演进自动建 SUPERSEDES 链；确需替代既有记忆时显式传 supersededIds',
+  description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到记忆图谱中（解耦会话存续，永久保留）。走统一去重管线：同源会话/同标题高相似度原地更新，summary/content 高相似的换标题重复会被拦截（返回既有记忆，dedup=semantic-duplicate），内容演进自动建 SUPERSEDES 链；确需替代既有记忆时显式传 supersededIds',
   inputSchema: {
     type: 'object',
     properties: {
@@ -137,7 +137,7 @@ export const SaveMemoryTool: McpToolDefinition = {
       params: args,
       status: 'success',
       durationMs: Date.now() - startTime,
-      responsePreview: `Saved memory ${saved.id} into Grafeo graph (dedup=${dedup})`
+      responsePreview: `Saved memory ${saved.id} into memory store (dedup=${dedup})`
     })
 
     return {
@@ -147,7 +147,7 @@ export const SaveMemoryTool: McpToolDefinition = {
           text: JSON.stringify(
             {
               success: true,
-              message: '记忆与实体拓扑已成功持久化至 Grafeo 图数据库',
+              message: '记忆与实体拓扑已成功持久化至 SQLite 记忆库',
               dedup,
               item: saved
             },

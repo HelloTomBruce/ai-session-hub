@@ -25,7 +25,7 @@
 - 内置 **SQLite FTS5 + 中英文智能分词** 全文检索，毫秒级定位跨工具的对话、思维链与代码修改轨迹；
 - 依托 LLM 驱动的 **会话效能诊断** 与 **Map-Reduce 知识提炼（ADR 架构决策）**；
 - 采用 **Monorepo 独立插件化架构**，支持 npm 模块化扩展与零代码声明式接入；
-- 内置 **MCP SSE 协议服务端**，可作为各 Agent 的共享知识源。
+- 内置 **MCP 服务端**（Streamable HTTP 推荐，旧版 SSE 已弃用），可作为各 Agent 的共享知识源。
 
 ---
 
@@ -55,9 +55,10 @@
 - **结构化 ADR 架构决策提炼**：自动识别技术选型、上下文与后果，支持一键批量归档至「知识资产库」。
 - **知识资产中心**：集中检索已沉淀的 ADR，支持多格式全量导出。
 
-### 5. 🔌 内置 MCP 服务端（Streamable HTTP + SSE 双协议）
-- 内置 `/api/mcp/streamable` 端点（Streamable HTTP，推荐），同时保留 `/api/mcp/sse`（旧版 SSE）端点，支持 Model Context Protocol (MCP) 标准协议。
-- OpenCode、AGY、Claude Code、Codex、Cursor 等现代客户端请使用 Streamable HTTP 地址；仅支持旧版 SSE 协议的客户端（如 Pi）使用 SSE 地址。
+### 5. 🔌 内置 MCP 服务端（Streamable HTTP 推荐，SSE 已弃用）
+- 内置 `/api/mcp/streamable` 端点（Streamable HTTP，推荐），支持 Model Context Protocol (MCP) 标准协议。
+- `/api/mcp/sse`（旧版 SSE）**已弃用**：保留兼容但响应头带 `Deprecation` / `Sunset: 2027-06-30` / `Link: rel="successor-version"`；新客户端一律接 Streamable HTTP。
+- OpenCode、AGY、Claude Code、Codex、Cursor 等现代客户端使用 Streamable HTTP 地址；仅支持旧版 SSE 的客户端（如 Pi）请尽快迁移，Sunset 后该端点可能移除。
 - 可在 Claude Code、Cursor、AGY、OpenCode 等工具中直接配置 Session Hub 作为 MCP 服务器，实现跨 Agent 知识联动。
 
 ---
@@ -234,7 +235,7 @@ MCP 客户端带令牌的配置示例：
 
 ### 数据目录 `HUB_HOME`
 
-- 默认数据目录为 `~/.session-hub`（SQLite 缓存 `session-hub.db`、Grafeo 图谱 `memory.grafeo`、`plugins/` 声明式插件与 `cache/` 均在此目录下）。
+- 默认数据目录为 `~/.session-hub`（SQLite 存储 `session-hub.db`：会话缓存、记忆图谱与向量索引；`plugins/` 声明式插件与 `cache/` 均在此目录下）。
 - 用 `HUB_HOME` 覆盖数据目录即可与日常数据隔离，测试与演示场景推荐指向临时目录：
 
 ```bash
@@ -249,7 +250,7 @@ HUB_HOME="$(mktemp -d)" pnpm dev     # 测试用 tmpdir 隔离，退出后丢弃
 
 Session Hub 原生支持 MCP (Model Context Protocol) 服务端协议，提供两个端点：
 - **Streamable HTTP（推荐）**：`http://localhost:3877/api/mcp/streamable` — 适用于 OpenCode、AGY、Claude Code、Codex、Cursor 等现代客户端
-- **旧版 SSE**：`http://localhost:3877/api/mcp/sse` — 适用于仅支持 SSE 协议的客户端（如 Pi）
+- **旧版 SSE（已弃用）**：`http://localhost:3877/api/mcp/sse` — 仅保留给暂时只支持 SSE 的客户端（如 Pi）。响应头带 `Deprecation` 与 `Sunset: 2027-06-30`，请尽快迁移到 Streamable HTTP
 
 ### 在 Claude Code 中配置
 在 `~/.claude.json` 中添加：

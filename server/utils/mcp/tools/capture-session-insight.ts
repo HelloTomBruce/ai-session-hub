@@ -8,7 +8,7 @@ import type { McpToolDefinition } from '../tool-types'
 
 export const CaptureSessionInsightTool: McpToolDefinition = {
   name: 'capture_session_insight',
-  description: '直接向 Session Hub 记忆图谱（Grafeo）写入一条新的经验资产（ADR/Gotcha/Pattern/Milestone），按会话与标题自动去重、演进',
+  description: '直接向 Session Hub 记忆图谱写入一条新的经验资产（ADR/Gotcha/Pattern/Milestone），按会话与标题自动去重、演进',
   inputSchema: {
     type: 'object',
     properties: {
@@ -136,7 +136,7 @@ export const CaptureSessionInsightTool: McpToolDefinition = {
           type: 'text',
           text: JSON.stringify({
             success: true,
-            message: '资产已沉淀至 Session Hub 记忆图谱（Grafeo）',
+            message: '资产已沉淀至 Session Hub 记忆图谱',
             dedup: result.dedup,
             item: result.item
           }, null, 2)

@@ -134,17 +134,50 @@ export interface GraphVisualizationData {
   }>
 }
 
-/** Grafeo 原始记忆节点行（Cypher RETURN m 的列形状） */
-export interface RawMemoryNode {
+/** memories 表行形状（RFC-001，SQLite 存储） */
+export interface MemoryDbRow {
   id: string
-  title?: string
-  type?: string
-  summary?: string
-  content?: string
-  confidence?: number
-  tagsJson?: string
-  sourceMetaJson?: string
-  status?: string
-  createdAt?: number
-  updatedAt?: number
+  type: string
+  title: string
+  summary: string | null
+  content: string | null
+  confidence: number | null
+  tags_json: string | null
+  source_meta_json: string | null
+  status: string | null
+  projects_json: string | null
+  tech_concepts_json: string | null
+  problems_json: string | null
+  snippets_json: string | null
+  created_at: number | null
+  updated_at: number | null
+}
+
+/** 行 → 记忆项（JSON 列解析，容错损坏 JSON） */
+export function parseMemoryRow(row: MemoryDbRow): MemoryGraphItem {
+  const parse = <T>(json: string | null | undefined, fallback: T): T => {
+    try {
+      return JSON.parse(json || '') as T
+    } catch {
+      return fallback
+    }
+  }
+  return {
+    id: row.id,
+    title: row.title,
+    type: row.type,
+    summary: row.summary || row.title,
+    content: row.content || '',
+    confidence: row.confidence ?? 90,
+    tags: parse(row.tags_json, [] as string[]),
+    sourceMeta: parse(row.source_meta_json, {} as MemoryNodeData['sourceMeta']),
+    status: row.status === 'draft' ? 'draft' : 'confirmed',
+    createdAt: row.created_at ?? 0,
+    updatedAt: row.updated_at ?? 0,
+    projects: parse(row.projects_json, [] as ProjectEntity[]),
+    techConcepts: parse(row.tech_concepts_json, [] as TechConceptEntity[]),
+    problems: parse(row.problems_json, [] as ProblemEntity[]),
+    snippets: parse(row.snippets_json, [] as PatternSnippetEntity[]),
+    supersededIds: []
+  }
 }

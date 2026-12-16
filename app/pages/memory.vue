@@ -182,13 +182,13 @@ async function confirmDraft(id: string) {
 }
 
 async function deleteItem(id: string) {
-  if (!await confirm({ title: '确定要从 Grafeo 图谱中永久删除此条记忆吗？', danger: true, confirmLabel: '删除' })) return
+  if (!await confirm({ title: '确定要从记忆图谱中永久删除此条记忆吗？', danger: true, confirmLabel: '删除' })) return
   try {
     await $fetch(`/api/memory/${id}`, { method: 'DELETE' })
     if (currentItem.value?.id === id) {
       isDetailOpen.value = false
     }
-    toast.add({ title: '已从 Grafeo 图数据库删除该条记忆', color: 'success', icon: 'i-lucide-check-circle-2' })
+    toast.add({ title: '已从 SQLite 记忆库删除该条记忆', color: 'success', icon: 'i-lucide-check-circle-2' })
     refreshList()
     refreshGraph()
     refreshMeta()
@@ -231,7 +231,7 @@ async function submitManualMemory() {
       method: 'POST',
       body: newMemoryForm.value
     })
-    toast.add({ title: '记忆已保存至 Grafeo 图库', color: 'success' })
+    toast.add({ title: '记忆已保存至记忆图谱', color: 'success' })
     isCreateOpen.value = false
     newMemoryForm.value = {
       title: '',
@@ -270,7 +270,7 @@ async function submitManualMemory() {
                 记忆图谱中心 (Memory Hub)
               </h1>
               <span class="text-xs px-2 py-0.5 rounded-full font-mono font-medium bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
-                Grafeo Graph DB
+                Memory Graph (SQLite)
               </span>
             </div>
             <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -760,7 +760,7 @@ async function submitManualMemory() {
         <div class="p-6 space-y-4">
           <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
             <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              手动新增经验记忆 (Grafeo)
+              手动新增经验记忆 (记忆库)
             </h3>
             <UButton
               color="neutral"
@@ -776,7 +776,7 @@ async function submitManualMemory() {
               <label class="font-semibold text-zinc-700 dark:text-zinc-300">记忆标题</label>
               <UInput
                 v-model="newMemoryForm.title"
-                placeholder="例如：Nuxt 3 中 Grafeo 模块集成规范"
+                placeholder="例如：Nuxt 3 中 SQLite 存储集成规范"
                 class="w-full text-xs"
               />
             </div>

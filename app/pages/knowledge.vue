@@ -12,7 +12,8 @@ const { data: knowledgeData, refresh, status } = await useFetch('/api/knowledge'
   query: computed(() => ({
     type: selectedType.value !== 'all' ? selectedType.value : undefined,
     platform: selectedPlatform.value !== 'all' ? selectedPlatform.value : undefined,
-    search: searchQuery.value.trim() || undefined
+    search: searchQuery.value.trim() || undefined,
+    limit: 500
   }))
 })
 
@@ -34,6 +35,23 @@ const typeFilters = [
 
 const toast = useToast()
 const { confirm } = useConfirm()
+
+/**
+ * 是否具备金库三节结构（背景/决策/后果）。
+ * TASK-010 后知识库数据源统一为记忆图谱：旧金库迁移条目带 ### 背景/### 决策/### 后果 标记，
+ * 而原生记忆的正文是自由 Markdown（## 背景与问题 等），拆不出三节 —— 此时回退展示 rawMarkdown。
+ */
+function hasStructured(item: KnowledgeItem): boolean {
+  return !!(item.context?.trim() || item.decision?.trim() || item.consequences?.trim())
+}
+
+function previewText(item: KnowledgeItem): string {
+  if (item.decision || item.context) return item.decision || item.context
+  return (item.rawMarkdown || '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function openDetail(item: KnowledgeItem) {
   currentItem.value = item
@@ -253,7 +271,7 @@ function triggerExport() {
                 class="px-1.5 py-0.5 rounded font-bold"
                 :class="item.grade === 'S' || item.grade === 'A' ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'"
               >
-                {{ item.grade }} 级
+                {{ item.grade || '—' }} 级
               </span>
               <span class="text-zinc-400">{{ item.score }}分</span>
             </div>
@@ -267,9 +285,9 @@ function triggerExport() {
             {{ item.title }}
           </h3>
 
-          <!-- Decision / Solution snippet -->
+          <!-- Decision / Solution snippet（结构化字段缺失时回退正文预览） -->
           <div class="text-xs text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-800/40 p-2.5 rounded-lg line-clamp-3 font-mono">
-            {{ item.decision || item.context }}
+            {{ previewText(item) || '无正文内容' }}
           </div>
 
           <!-- Tags & Path -->
@@ -342,7 +360,7 @@ function triggerExport() {
                   {{ currentItem.type }}
                 </UBadge>
                 <span class="text-xs font-mono text-zinc-400">{{ currentItem.platform.toUpperCase() }}</span>
-                <span class="text-xs font-mono font-bold text-emerald-500">{{ currentItem.grade }}级 ({{ currentItem.score }}分)</span>
+                <span class="text-xs font-mono font-bold text-emerald-500">{{ currentItem.grade || '—' }}级 ({{ currentItem.score }}分)</span>
               </div>
               <h2 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
                 {{ currentItem.title }}
@@ -358,41 +376,56 @@ function triggerExport() {
           </div>
 
           <div class="space-y-4 text-xs">
-            <div>
+            <!-- 原生记忆（非金库三节格式）：直接展示完整正文 -->
+            <div v-if="!hasStructured(currentItem)">
               <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
                 <UIcon
-                  name="i-lucide-help-circle"
+                  name="i-lucide-file-text"
                   class="w-3.5 h-3.5"
-                /> 背景与痛点 (Context)
+                /> 正文内容
               </h4>
               <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed whitespace-pre-wrap">
-                {{ currentItem.context || '无详细描述' }}
+                {{ currentItem.rawMarkdown || '无正文内容' }}
               </p>
             </div>
 
-            <div>
-              <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
-                <UIcon
-                  name="i-lucide-check-circle"
-                  class="w-3.5 h-3.5"
-                /> 核心方案与决策 (Decision)
-              </h4>
-              <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed whitespace-pre-wrap font-mono">
-                {{ currentItem.decision || '无方案详情' }}
-              </p>
-            </div>
+            <template v-else>
+              <div>
+                <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                  <UIcon
+                    name="i-lucide-help-circle"
+                    class="w-3.5 h-3.5"
+                  /> 背景与痛点 (Context)
+                </h4>
+                <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed whitespace-pre-wrap">
+                  {{ currentItem.context || '无详细描述' }}
+                </p>
+              </div>
 
-            <div>
-              <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
-                <UIcon
-                  name="i-lucide-target"
-                  class="w-3.5 h-3.5"
-                /> 落地结果与影响 (Consequences)
-              </h4>
-              <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed">
-                {{ currentItem.consequences || currentItem.consequence || '正常落地' }}
-              </p>
-            </div>
+              <div>
+                <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                  <UIcon
+                    name="i-lucide-check-circle"
+                    class="w-3.5 h-3.5"
+                  /> 核心方案与决策 (Decision)
+                </h4>
+                <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed whitespace-pre-wrap font-mono">
+                  {{ currentItem.decision || '无方案详情' }}
+                </p>
+              </div>
+
+              <div>
+                <h4 class="font-bold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                  <UIcon
+                    name="i-lucide-target"
+                    class="w-3.5 h-3.5"
+                  /> 落地结果与影响 (Consequences)
+                </h4>
+                <p class="text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 p-3 rounded-lg leading-relaxed">
+                  {{ currentItem.consequences || currentItem.consequence || '正常落地' }}
+                </p>
+              </div>
+            </template>
           </div>
 
           <!-- Bottom Actions -->

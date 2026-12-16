@@ -5,20 +5,19 @@ import os from 'node:os'
 import { hubHome } from '../../server/utils/db'
 import { memoryService } from '../../server/utils/memory-service'
 
+process.env.HUB_EMBEDDING = 'off'
+
 // 回归背景（TASK-001）：getGraphData 旧实现把 LIMIT 放在「Memory × OPTIONAL MATCH 实体
 // 展开」后的行上，多实体记忆占多行，限额被行稀释——192 条库默认只返回 34 条。
-// 本文件用真实 Grafeo（HUB_HOME=.test-hub 隔离）验证限额与过滤均作用在「记忆条数」上。
-//
-// ⚠️ 本文件独占 .test-hub 根目录的 Grafeo 锁：node --test 按文件并行起进程，
-// 其他触达 Grafeo 的测试文件请使用独立 HUB_HOME 子目录（参考 semantic-dedup.test.ts）。
+// 本文件用 SQLite 记忆存储（HUB_HOME=.test-hub 隔离）验证限额与过滤均作用在「记忆条数」上。
 
 const T = `GraphFixTest${Date.now()}`
 const countMemories = (d: { nodes: Array<{ label?: string }> }) =>
   d.nodes.filter(n => n.label === 'Memory').length
 
-test('测试隔离：Grafeo 路径走 hubFile，HUB_HOME 生效、不写真实目录', () => {
+test('测试隔离：HUB_HOME 生效、不写真实目录', () => {
   const home = hubHome()
-  // 本文件会真实读写 Grafeo：必须确保指向 .test-hub，防止误写 ~/.session-hub
+  // 本文件会真实读写记忆库：必须确保指向 .test-hub，防止误写 ~/.session-hub
   assert.equal(home, path.resolve(process.env.HUB_HOME || ''))
   assert.notEqual(home, path.join(os.homedir(), '.session-hub'))
 })

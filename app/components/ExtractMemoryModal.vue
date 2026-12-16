@@ -180,7 +180,7 @@ function removeTag(index: number) {
   extractedData.value.tags.splice(index, 1)
 }
 
-// 写入 Grafeo 图数据库
+// 写入 SQLite 记忆库
 async function saveToGraph() {
   if (!extractedData.value || !extractedData.value.title || !extractedData.value.content) {
     toast.add({ title: '记忆标题与内容不能为空', color: 'error' })
@@ -196,7 +196,7 @@ async function saveToGraph() {
 
     if (res.success && res.item) {
       toast.add({
-        title: '已成功沉淀至 Grafeo 记忆图谱！',
+        title: '已成功沉淀至记忆图谱！',
         description: `包含 ${res.item.techConcepts?.length || 0} 个技术实体与 ${res.item.projects?.length || 0} 个项目上下文`,
         color: 'success',
         icon: 'i-lucide-check-circle-2'
@@ -206,7 +206,7 @@ async function saveToGraph() {
     }
   } catch (err) {
     toast.add({
-      title: '保存至 Grafeo 图库失败',
+      title: '保存至记忆图谱失败',
       description: err instanceof Error ? err.message : '请检查服务端日志',
       color: 'error',
       icon: 'i-lucide-alert-triangle'
@@ -239,7 +239,7 @@ async function saveToGraph() {
               <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                 <span>从会话提炼可复用记忆</span>
                 <span class="text-xs px-2 py-0.5 rounded-full font-mono font-medium bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
-                  Grafeo 图数据库
+                  SQLite 记忆库
                 </span>
               </h3>
               <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -282,7 +282,7 @@ async function saveToGraph() {
             </label>
             <UTextarea
               v-model="userPrompt"
-              placeholder="例如：重点提炼本会话中关于 Grafeo 嵌入式配置和 Nuxt 踩坑点，以及最终生效的代码片段..."
+              placeholder="例如：重点提炼本会话中关于嵌入配置和 Nuxt 踩坑点，以及最终生效的代码片段..."
               :rows="3"
               class="w-full text-xs font-sans"
             />
@@ -354,7 +354,7 @@ async function saveToGraph() {
                 name="i-lucide-check-circle"
                 class="w-4 h-4 text-emerald-500"
               />
-              <span>提炼成功！请在存入 Grafeo 图谱前确认或修改信息：</span>
+              <span>提炼成功！请在存入记忆图谱前确认或修改信息：</span>
             </div>
             <button
               class="text-xs text-emerald-600 dark:text-emerald-400 underline hover:text-emerald-700 cursor-pointer"
@@ -558,7 +558,7 @@ async function saveToGraph() {
           <!-- Action Buttons -->
           <div class="flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800">
             <div class="text-[11px] text-zinc-400 font-mono">
-              将作为独立节点持久化至 Grafeo (memory.grafeo)
+              将作为独立节点持久化至 session-hub.db（记忆库）
             </div>
             <div class="flex items-center gap-2">
               <UButton
@@ -577,7 +577,7 @@ async function saveToGraph() {
                 :loading="isSaving"
                 @click="saveToGraph"
               >
-                写入 Grafeo 图谱
+                写入记忆图谱
               </UButton>
             </div>
           </div>

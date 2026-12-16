@@ -1,6 +1,6 @@
-import { knowledgeService } from '../../utils/knowledge-service'
+import { listVaultItems } from '../../utils/knowledge-migration'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const query = getQuery(event)
 
   const type = query.type ? String(query.type) : undefined
@@ -10,7 +10,8 @@ export default defineEventHandler((event) => {
   const limit = query.limit ? parseInt(String(query.limit), 10) : 50
   const offset = query.offset ? parseInt(String(query.offset), 10) : 0
 
-  const result = knowledgeService.listItems({
+  // TASK-010：数据源切到记忆图谱（金库四类型过滤），遗留 knowledge_vault 冻结归档
+  const result = await listVaultItems({
     type,
     tag,
     platform,

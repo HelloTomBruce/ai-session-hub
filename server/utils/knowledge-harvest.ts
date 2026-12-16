@@ -1,5 +1,5 @@
 /**
- * 沉淀编排：LLM 真实抽取 / 手工捕获 → Grafeo 记忆图谱写入。
+ * 沉淀编排：LLM 真实抽取 / 手工捕获 → SQLite 记忆图谱写入。
  * P1 起去重与演进链统一收敛到 memoryService.saveMemoryWithDedup（全路径共享）。
  */
 import { memoryService } from './memory-service'
@@ -107,7 +107,7 @@ class KnowledgeHarvestService {
   }
 
   /**
-   * 手工捕获经验资产（MCP / 复盘页归档）：不经 LLM 抽取直接落 Grafeo，
+   * 手工捕获经验资产（MCP / 复盘页归档）：不经 LLM 抽取直接落 SQLite 记忆图谱，
    * 与评估沉淀共用同一套去重与演进链，knowledge_vault 不再接收写入。
    */
   async captureManual(input: ManualInsightInput): Promise<HarvestResult> {

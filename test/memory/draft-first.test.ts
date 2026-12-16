@@ -4,10 +4,11 @@ import fs from 'node:fs'
 
 // TASK-008 回归：收割草稿不进召回（draft-first）+ 草稿不得降级覆盖 confirmed。
 //
-// ⚠️ Grafeo 独占锁：node --test 按文件并行起进程，本文件使用独立 HUB_HOME 子目录，
+// node --test 按文件并行起进程，本文件使用独立 HUB_HOME 子目录，
 // 且必须在 import memory-service 之前设置环境变量（路径在模块加载期解析，故动态 import）。
 
 process.env.HUB_HOME = '.test-hub/draft-first'
+process.env.HUB_EMBEDDING = 'off'
 fs.mkdirSync('.test-hub/draft-first', { recursive: true })
 
 const { memoryService } = await import('../../server/utils/memory-service')

@@ -387,7 +387,7 @@ const categoryBadge = (category: string) => {
                 name="i-lucide-brain"
                 class="w-4 h-4"
               />
-              Grafeo 记忆节点
+              记忆节点
             </div>
             <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               {{ harvestedMemory.title }}

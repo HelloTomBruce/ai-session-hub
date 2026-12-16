@@ -7,7 +7,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { adapterRegistry } from './adapter-registry'
 import { mcpLogger } from './mcp-logger'
-import { knowledgeService } from './knowledge-service'
+import { listVaultItems } from './knowledge-migration'
 import { fenceToolResult } from './mcp/data-fence'
 import { MCP_AUTONOMY_PROTOCOL } from './mcp/instructions'
 import { mcpTools } from './mcp/tools'
@@ -122,7 +122,7 @@ export function createMcpServer() {
       }
 
       if (uri === 'session-hub://adrs/latest') {
-        const { items } = knowledgeService.listItems({ type: 'adr', limit: 20 })
+        const { items } = await listVaultItems({ type: 'adr', limit: 20 })
         mcpLogger.addLog({
           type: 'resource',
           name: uri,

@@ -52,7 +52,7 @@ export class HubMcpProvider implements McpProvider {
           },
           {
             name: 'capture_session_insight',
-            description: '直接向 Session Hub 记忆图谱（Grafeo）写入一条新的经验资产，按会话与标题自动去重、演进'
+            description: '直接向 Session Hub 记忆图谱写入一条新的经验资产，按会话与标题自动去重、演进'
           },
           {
             name: 'evaluate_session_value',
@@ -60,7 +60,7 @@ export class HubMcpProvider implements McpProvider {
           },
           {
             name: 'recall_memories',
-            description: '从 Grafeo 图数据库记忆库中，按工作区路径、技术栈、关键词或记忆分类召回相关经验（返回摘要级信息，详情用 get_memory 拉取）'
+            description: '从 SQLite 记忆库中，按工作区路径、技术栈、关键词或记忆分类召回相关经验（返回摘要级信息，详情用 get_memory 拉取）'
           },
           {
             name: 'get_memory',
@@ -68,11 +68,11 @@ export class HubMcpProvider implements McpProvider {
           },
           {
             name: 'search_memory_graph',
-            description: '获取 Grafeo 知识图谱的拓扑实体关系网络（Memory、Project、TechConcept、Problem 节点及关联边）'
+            description: '获取知识图谱的拓扑实体关系网络（Memory、Project、TechConcept、Problem 节点及关联边）'
           },
           {
             name: 'save_memory',
-            description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到 Grafeo 记忆图谱中'
+            description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到记忆图谱中'
           },
           {
             name: 'rate_memory',

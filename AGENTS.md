@@ -4,13 +4,13 @@
 
 ## 1. 项目定位
 
-面向开发者的本地单机中枢：把多个 AI 编码工具（CLI / App）的会话聚合进本机 SQLite 与 Grafeo 图数据库，提供全文检索、效能诊断、价值评估与记忆沉淀，并通过内置 MCP 服务把跨工具历史上下文回供给 Agent 自己。数据不出本机，默认只监听 `127.0.0.1`。
+面向开发者的本地单机中枢：把多个 AI 编码工具（CLI / App）的会话聚合进本机 SQLite，提供全文检索、效能诊断、价值评估与记忆沉淀，并通过内置 MCP 服务把跨工具历史上下文回供给 Agent 自己。数据不出本机，默认只监听 `127.0.0.1`。
 
 ## 2. 技术栈
 
 - 框架：Nuxt 4（Vue 3 + Nitro）、TypeScript、Node >= 20.19
 - UI：Tailwind CSS v4 + `@nuxt/ui` v4、ECharts
-- 存储：`better-sqlite3`（FTS5 全文索引 + `Intl.Segmenter` 中英分词）、Grafeo（`@grafeo-db/js` 图数据库）
+- 存储：`better-sqlite3`（会话缓存 + FTS5 全文索引 + `Intl.Segmenter` 中英分词 + 记忆图谱 `memories`/`memory_edges` + 向量索引；RFC-001 起记忆已迁入 SQLite）
 - 协议：MCP Streamable HTTP（`/api/mcp/streamable`）与旧版 SSE（`/api/mcp/sse`）
 - 工程：pnpm workspace monorepo（`packages/*` + 仓库根目录本身也是 workspace 成员）
 
@@ -21,14 +21,14 @@
 | `app/` | Nuxt 4 前端：`pages/`、`components/`、`composables/`、`assets/`。只做展示与交互，不直连数据库 |
 | `shared/` | 前后端同构的纯函数（如 `utils/session-text.ts` 的注入内容剥离），server 与 app 都可 import |
 | `server/api/` | Nitro 路由层（`sessions` `cache` `search` `memory` `knowledge` `diagnoses` `insights` `mcp` `plugins` `skills` `tags` `platforms` `cli` `settings`）。只做参数校验与编排 |
-| `server/utils/` | 服务端核心：`db`（SQLite 连接与迁移入口）、`cache-service`（缓存服务）、`cache-search` / `fts-query`（全文检索）、`plugin-manager`、`memory-service`（Grafeo）、`mcp/`（工具集、data-fence、secret-guard、instructions）、诊断与知识蒸馏 |
+| `server/utils/` | 服务端核心：`db`（SQLite 连接与迁移入口）、`cache-service`（缓存服务）、`cache-search` / `fts-query`（全文检索）、`plugin-manager`、`memory-service`（SQLite 记忆图谱）、`mcp/`（工具集、data-fence、secret-guard、instructions）、诊断与知识蒸馏 |
 | `server/middleware/` | Nitro 中间件（启动期初始化插件等） |
 | `packages/core/` | 统一数据类型与 `SessionPlugin` 接口契约，被所有插件与服务端依赖 |
 | `packages/plugin-*` | 各工具适配器：`pi` `claude` `opencode` `codex` `agy` `workbuddy` `zcode` `dsh` |
 | `packages/analyzer/` | 纯逻辑：会话解构、证据归一化、Rubric v2 价值评估（无宿主 IO） |
 | `packages/llm/` | 纯逻辑：LLM 客户端（流式/非流式、端点兼容降级、JSON 提取） |
 | `test/` | `node:test` 单测，按域分目录：`cache` `evaluator` `llm` `memory` `mcp` `plugins` `diagnoses` `tags` `validate` `db` `security` `shared`；全部通过 `HUB_HOME` 写入仓库内 `.test-hub`，不碰真实数据目录 |
-| `scripts/` | 运维脚本：`check-db-lock.mjs`（启动前锁自检）、`generate-favicon.mjs`、`record-demo.ts`、`test-evaluator-engine.ts` |
+| `scripts/` | 运维脚本：`migrate-grafeo-to-sqlite.ts`（历史 Grafeo 归档迁移）、`generate-favicon.mjs`、`record-demo.ts`、`test-evaluator-engine.ts` 等 |
 | `bin/hub.mjs` | 终端 CLI（`hub` 命令），直连本地 SQLite 与 HTTP API |
 | `skills/` | 分发给 Agent 的 Skill 文档 |
 
@@ -49,8 +49,9 @@
 - **缓存服务层**：`server/utils/cache-service.ts` 建在 `db.ts` 之上，负责会话/消息的同步与读写；业务代码一律经它访问缓存，不要直连连接
 - **Schema 版本迁移**：表结构改 `server/utils/cache-schema.ts`（`SCHEMA_VERSION` + `CREATE_SCHEMA_SQL`），并同步递增版本号、在 `db.ts` 的 `migrate()` 里补「上一版 → 当前版」的幂等改动，保证老库平滑升级；禁止只改建表语句不管存量库
 - **FTS5 检索**：`fts_messages` 由 `cache-service` 同步维护，检索实现是 `server/utils/cache-search.ts`，查询构造与中英分词在 `server/utils/fts-query.ts`；不要绕过它们手拼 FTS SQL
-- **Grafeo 单写者**：`memory.grafeo` 是嵌入式单写者库，所有写入必须经 `withMemoryWriteLock(key, fn)`（`server/utils/memory-service.ts`）串行化；读路径要容忍 `GRAFEO-X001` 锁冲突
-- 同一数据目录不能同时跑 `pnpm dev` 与 `.output` 生产服务，启动前由 `scripts/check-db-lock.mjs` 自检
+- **记忆存储（RFC-001，TASK-014）**：记忆图谱写在本机 SQLite 的 `memories` / `memory_edges` 表中，经 `server/utils/db.ts` 唯一连接入口访问；`memory-service.ts` 的 `saveMemory` 负责事务性写入（节点 upsert + SUPERSEDES 边重建），实体关联存 JSON 列；`withMemoryWriteLock(key, fn)` 保留用于写路径串行化
+- 历史 `memory.grafeo` 仅作只读归档，由 `scripts/migrate-grafeo-to-sqlite.ts` 读取迁移（需 devDependency `@grafeo-db/js`）
+- 同一数据目录不能同时跑 `pnpm dev` 与 `.output` 生产服务（SQLite 多进程写入可能冲突）
 - **删除必须级联**：物理适配器 → `sessions_cache` / `messages_cache` / `fts_messages` / 诊断与收割记录，不留孤儿数据
 - 测试与演示用 `HUB_HOME` 指向 tmpdir 隔离，禁止写用户真实数据目录
 

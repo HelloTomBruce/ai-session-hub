@@ -1,44 +1,28 @@
 import { logger } from './logger'
-import { grafeoService } from './grafeo-service'
-import { normalizeTitleForDedup, contentSimilarity, memorySimilarity, canonicalMemoryType } from './harvest-dedup'
+import { normalizeTitleForDedup, contentSimilarity, memorySimilarity, canonicalMemoryType, deriveConfidence } from './harvest-dedup'
+import { tokenizeRecallQuery, parseRecallWeights, rankRecallCandidates } from './recall-ranking'
+import { embedText, upsertMemoryVector, deleteMemoryVector, getMemoryVectors } from './memory-embedding'
 import { getGraphVisualizationData } from './memory-graph'
 import { recallStats } from './recall-stats'
+import { getHubDb } from './db'
 import type {
   MemoryGraphItem,
   MemoryRecallItem,
-  MemoryNodeData,
   MemoryGraphQueryOptions,
   GraphVisualizationData,
   ProjectEntity,
   TechConceptEntity,
   ProblemEntity,
   PatternSnippetEntity,
-  RawMemoryNode
+  MemoryDbRow
 } from './memory-types'
+import { parseMemoryRow } from './memory-types'
 
 /** 同键写入互斥（内存级）：防止并发 saveMemoryWithDedup 双双 miss 产生重复节点 */
 const memoryWriteChains = new Map<string, Promise<unknown>>()
 
-/**
- * 召回查询分词：空白切分 + Intl.Segmenter 细分中文词（与 FTS 索引侧同思路）。
- * 修复前 query 按整串 substring 匹配，自然语言多词查询（"Grafeo 锁"）几乎必然落空。
- */
-const querySegmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' })
-
-export function tokenizeRecallQuery(query: string): string[] {
-  const tokens = new Set<string>()
-  for (const chunk of query.toLowerCase().split(/\s+/)) {
-    if (!chunk) continue
-    // 原始分块原样保留：词典未收录的连写词（如「挂起进程」被切成 挂|起|进程）仍可整串命中
-    if (chunk.length >= 2) tokens.add(chunk)
-    for (const seg of querySegmenter.segment(chunk)) {
-      const word = seg.segment.trim().toLowerCase()
-      if (word.length >= 2) tokens.add(word)
-    }
-  }
-  // 单字查询（如"锁"）分词后为空，回退原始整串，保留旧语义
-  return tokens.size > 0 ? Array.from(tokens) : [query.trim().toLowerCase()].filter(Boolean)
-}
+/** 分词实现位于 recall-ranking.ts（纯排序模块）；此处 re-export 保持既有引用方兼容 */
+export { tokenizeRecallQuery } from './recall-ranking'
 
 export async function withMemoryWriteLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = memoryWriteChains.get(key) ?? Promise.resolve()
@@ -50,18 +34,6 @@ export async function withMemoryWriteLock<T>(key: string, fn: () => Promise<T>):
     if (memoryWriteChains.get(key) === next) memoryWriteChains.delete(key)
   }
 }
-
-/** Grafeo 返回的 Memory 节点原始属性（tags/sourceMeta 以 JSON 字符串存储） */
-type MemoryRow = [
-  RawMemoryNode | null,
-  ProjectEntity | null,
-  TechConceptEntity | null,
-  ProblemEntity | null,
-  PatternSnippetEntity | null,
-  (RawMemoryNode | null)?
-]
-
-type PairRow = [string | undefined, string | undefined]
 
 /** 统一去重写入的动作语义 */
 export type MemoryDedupAction = 'created' | 'updated-session' | 'updated-title' | 'superseded' | 'semantic-duplicate' | 'draft-skipped'
@@ -75,6 +47,13 @@ export interface SaveWithDedupResult {
 }
 
 class MemoryService {
+  /** 存储层句柄（RFC-001 后为 SQLite；不可用时抛错，由各方法 catch 降级） */
+  private getDb() {
+    const db = getHubDb()
+    if (!db) throw new Error('[MemoryService] 记忆存储不可用（数据库未初始化）')
+    return db
+  }
+
   /**
    * 统一去重写入（P1 质量管线）：所有写入路径（评估沉淀/手动提炼/MCP）唯一入口。
    *
@@ -117,8 +96,6 @@ class MemoryService {
     type: string,
     normTitle: string
   ): Promise<SaveWithDedupResult> {
-    await grafeoService.init()
-
     // draft 不得降级覆盖 confirmed（TASK-008）：收割草稿重复命中已确认记忆时保留原状，
     // 否则同会话重复收割 / 同标题命中会把已确认记忆写回草稿并退出召回池
     const incomingIsDraft = (item.status || 'confirmed') === 'draft'
@@ -170,30 +147,17 @@ class MemoryService {
 
   /**
    * 定向查询：同类型候选中的「换标题重复」——summary/content 相似度 ≥ 阈值即视为重复。
-   * 候选上限 200（单列 RETURN 的 LIMIT 作用在 distinct 记忆上）。
+   * 候选窗口 200 条（按 updated_at 取最近 200 条同类型记忆）。
    */
   private async findSemanticDuplicate(
     type: string,
     item: Partial<MemoryGraphItem> & { title: string, content: string }
   ): Promise<MemoryGraphItem | null> {
     try {
-      // 最新候选优先：超出 200 窗口时优先覆盖最近写入的记忆。
-      // 注意：Grafeo 的 ORDER BY 会把行退化为排序键列（RETURN m 的节点列丢失，
-      // 实测 row 变为 [sortKey]），因此先取 id 序列，再按 IN $ids 二次取回完整节点。
-      const idRes = await grafeoService.execute(
-        `MATCH (m:Memory {type: $type}) RETURN m.id ORDER BY m.updatedAt DESC LIMIT 200`,
-        { type }
-      )
-      // SAFETY: RETURN 单列标量 m.id，Grafeo 行即 [id]。
-      const idRows = (idRes.rows() || []) as unknown as Array<[string | null]>
-      const ids = idRows.map(([id]) => id).filter((id): id is string => !!id)
-      if (ids.length === 0) return null
-      const res = await grafeoService.execute(
-        `MATCH (m:Memory) WHERE m.id IN $ids RETURN m`,
-        { ids }
-      )
-      // SAFETY: RETURN 单列 m，Grafeo 行即 [m]。
-      const rows = (res.rows() || []) as unknown as Array<[RawMemoryNode | null]>
+      // 最新候选优先：超出 200 窗口时优先覆盖最近写入的记忆
+      const rows = this.getDb().prepare(
+        'SELECT * FROM memories WHERE type = ? ORDER BY updated_at DESC LIMIT 200'
+      ).all(type) as unknown as MemoryDbRow[]
       const incoming = {
         title: item.title,
         summary: item.summary || '',
@@ -201,9 +165,9 @@ class MemoryService {
       }
       let best: MemoryGraphItem | null = null
       let bestScore = 0
-      for (const [m] of rows) {
-        if (!m?.id) continue
-        const candidate = this.formatMemoryNode(m)
+      for (const row of rows) {
+        const candidate = parseMemoryRow(row)
+        if (!candidate.id) continue
         const score = memorySimilarity(incoming, {
           title: candidate.title,
           summary: candidate.summary || '',
@@ -222,18 +186,15 @@ class MemoryService {
   }
 
   /**
-   * 定向查询：同源会话记忆（sourceMetaJson CONTAINS 粗筛 + JS 精校 platform/sessionId）
+   * 定向查询：同源会话记忆（sourceMetaJson LIKE 粗筛 + JS 精校 platform/sessionId）
    */
   private async findMemoryBySessionKey(sessionKey: { sessionId: string, platform: string }): Promise<MemoryGraphItem | null> {
     try {
-      const res = await grafeoService.execute(
-        `MATCH (m:Memory) WHERE m.sourceMetaJson CONTAINS $sessionId RETURN m`,
-        { sessionId: sessionKey.sessionId }
-      )
-      const rows = (res.rows() || []) as unknown as Array<[RawMemoryNode | null]>
-      for (const [m] of rows) {
-        if (!m?.id) continue
-        const candidate = this.formatMemoryNode(m)
+      const rows = this.getDb().prepare(
+        'SELECT * FROM memories WHERE source_meta_json LIKE ?'
+      ).all(`%"sessionId":"${sessionKey.sessionId}"%`) as unknown as MemoryDbRow[]
+      for (const row of rows) {
+        const candidate = parseMemoryRow(row)
         if (
           candidate.sourceMeta?.sessionId === sessionKey.sessionId
           && candidate.sourceMeta?.platform === sessionKey.platform
@@ -248,22 +209,13 @@ class MemoryService {
     }
   }
 
-  /**
-   * 定向查询：同类型同规范化标题记忆（lower() 粗筛 + JS normalizeTitleForDedup 精校）
-   */
   private async findMemoryByTitle(type: string, normTitle: string): Promise<MemoryGraphItem | null> {
     try {
-      const res = await grafeoService.execute(
-        `MATCH (m:Memory) WHERE m.type = $type AND lower(m.title) = $lowerTitle RETURN m`,
-        { type, lowerTitle: normTitle }
-      )
-      const rows = (res.rows() || []) as unknown as Array<[RawMemoryNode | null]>
-      for (const [m] of rows) {
-        if (!m?.id) continue
-        const candidate = this.formatMemoryNode(m)
-        if (normalizeTitleForDedup(candidate.title) === normTitle) return candidate
-      }
-      return null
+      const row = this.getDb().prepare(
+        'SELECT * FROM memories WHERE type = ? AND lower(title) = ? LIMIT 1'
+      ).get(type, normTitle) as unknown as MemoryDbRow | undefined
+      if (!row) return null
+      return parseMemoryRow(row)
     } catch (err) {
       logger.error('[MemoryService] Error in findMemoryByTitle:', err)
       return null
@@ -271,190 +223,121 @@ class MemoryService {
   }
 
   /**
-   * 保存或更新图记忆（含实体与拓扑关系）
-   *
-   * 事务语义：节点 upsert 与关系重建在单个 Grafeo 事务内完成，失败整体回滚。
-   * 旧实现「DETACH DELETE + CREATE」分两条语句且无事务——中间失败即丢数据，
-   * 且 DETACH DELETE 会切断其他记忆指向本节点的 SUPERSEDES 演进边；
-   * 现改为 MERGE + SET（保留节点身份与入边），仅清理本节点出边后重建。
+   * 保存或更新记忆（含实体关联与 SUPERSEDES 演进边）。
+   * RFC-001：存储已迁至 SQLite；实体关联存 JSON 列，SUPERSEDES 存 memory_edges 表。
+   * 节点 upsert 与边重建在单事务内完成，失败整体回滚；其他记忆指向本节点的入边不受影响。
    */
   async saveMemory(item: Partial<MemoryGraphItem> & { title: string, content: string }): Promise<MemoryGraphItem> {
-    await grafeoService.init()
-    const db = grafeoService.getDb()
+    const db = this.getDb()
     const now = Date.now()
     const id = item.id || `mem_${now}_${Math.random().toString(36).slice(2, 7)}`
     const type = canonicalMemoryType(item.type || 'BestPractice')
-    // 标题规范化存储（trim + 折叠连续空白）：保证 Cypher 层 lower() 粗筛与
-    // JS 层 normalizeTitleForDedup 精校一致，空白变体标题不再漏判
+    // 标题规范化存储（trim + 折叠连续空白）：保证 lower() 粗筛与 JS 精校一致
     const title = item.title.trim().replace(/\s+/g, ' ')
     const summary = item.summary || title
-    const confidence = typeof item.confidence === 'number' ? item.confidence : 90
+    const projects: ProjectEntity[] = item.projects || []
+    const techConcepts: TechConceptEntity[] = item.techConcepts || []
+    const problems: ProblemEntity[] = item.problems || []
+    const snippets: PatternSnippetEntity[] = item.snippets || []
+    // 置信度推导（TASK-005）：密度因子 + 硬证据顶棚，替代「人人 90」默认分
+    const confidence = deriveConfidence({
+      content: item.content,
+      entityCount: projects.filter(p => p.name).length
+        + techConcepts.filter(t => t.name).length
+        + problems.filter(pb => pb.title).length,
+      snippetCount: snippets.filter(s => s.code).length,
+      hasSessionProvenance: !!item.sourceMeta?.sessionId,
+      explicitConfidence: typeof item.confidence === 'number' ? item.confidence : undefined
+    })
     const tags = Array.isArray(item.tags) ? item.tags : []
-    const tagsJson = JSON.stringify(tags)
-    const sourceMetaJson = JSON.stringify(item.sourceMeta || {})
+    const sourceMeta = item.sourceMeta || {}
     // P2 状态分层：draft（低置信/证据存疑，不进召回）| confirmed（默认）
     const status = item.status === 'draft' ? 'draft' : 'confirmed'
+    const supersededIds = Array.isArray(item.supersededIds) ? item.supersededIds : []
 
-    // createdAt 保留：优先调用方显式指定，其次库内既有值（修复更新路径重置演进历史）
+    // createdAt 保留：优先调用方显式指定，其次库内既有值（修复更新路径重置演进历史）。
+    // 同时取出旧正文，用于判断本次是否内容变更（决定 embedding 失败时是否清掉旧向量）
     let existingCreatedAt: number | null = null
-    if (!item.createdAt) {
-      try {
-        const res = await db.execute('MATCH (m:Memory {id: $id}) RETURN m.createdAt', { id })
-        const rows = (res.rows() || []) as unknown as Array<[unknown]>
-        existingCreatedAt = rows.length > 0 ? Number(rows[0]?.[0]) || null : null
-      } catch {
-        existingCreatedAt = null
+    let existingContent: string | null = null
+    let existingTitle: string | null = null
+    let existingSummary: string | null = null
+    try {
+      const row = db.prepare('SELECT created_at, content, title, summary FROM memories WHERE id = ?')
+        .get(id) as { created_at: number | null, content: string | null, title: string | null, summary: string | null } | undefined
+      if (row) {
+        if (row.created_at != null) existingCreatedAt = row.created_at
+        existingContent = row.content
+        existingTitle = row.title
+        existingSummary = row.summary
       }
+    } catch {
+      // 查询失败按无既有值处理
     }
     const createdAt = item.createdAt || existingCreatedAt || now
+    const contentChanged = existingContent !== null
+      && (existingTitle !== title || existingSummary !== summary || existingContent !== item.content)
     const updatedAt = now
 
-    const tx = db.beginTransaction()
-    const run = (query: string, params?: Record<string, unknown>) => tx.execute(query, params)
+    const run = db.transaction(() => {
+      db.prepare(`
+        INSERT INTO memories
+          (id, type, title, summary, content, confidence, tags_json, source_meta_json,
+           status, projects_json, tech_concepts_json, problems_json, snippets_json,
+           created_at, updated_at)
+        VALUES (@id, @type, @title, @summary, @content, @confidence, @tags_json, @source_meta_json,
+           @status, @projects_json, @tech_concepts_json, @problems_json, @snippets_json,
+           @created_at, @updated_at)
+        ON CONFLICT(id) DO UPDATE SET
+          type = excluded.type,
+          title = excluded.title,
+          summary = excluded.summary,
+          content = excluded.content,
+          confidence = excluded.confidence,
+          tags_json = excluded.tags_json,
+          source_meta_json = excluded.source_meta_json,
+          status = excluded.status,
+          projects_json = excluded.projects_json,
+          tech_concepts_json = excluded.tech_concepts_json,
+          problems_json = excluded.problems_json,
+          snippets_json = excluded.snippets_json,
+          updated_at = excluded.updated_at
+      `).run({
+        id,
+        type,
+        title,
+        summary,
+        content: item.content,
+        confidence,
+        tags_json: JSON.stringify(tags),
+        source_meta_json: JSON.stringify(sourceMeta),
+        status,
+        projects_json: JSON.stringify(projects),
+        tech_concepts_json: JSON.stringify(techConcepts),
+        problems_json: JSON.stringify(problems),
+        snippets_json: JSON.stringify(snippets),
+        created_at: createdAt,
+        updated_at: updatedAt
+      })
 
-    try {
-      // 1. 原子 upsert Memory 核心节点（MERGE 保留入边与节点身份）
-      await run(
-        `
-        MERGE (m:Memory {id: $id})
-        SET m.title = $title, m.type = $type, m.summary = $summary, m.content = $content,
-            m.confidence = $confidence, m.tagsJson = $tagsJson, m.sourceMetaJson = $sourceMetaJson,
-            m.status = $status, m.createdAt = $createdAt, m.updatedAt = $updatedAt
-      `,
-        {
-          id,
-          title,
-          type,
-          summary,
-          content: item.content,
-          confidence,
-          tagsJson,
-          sourceMetaJson,
-          status,
-          createdAt,
-          updatedAt
-        }
-      )
-
-      // 2. 清理本节点出边（保留其他记忆指向本节点的 SUPERSEDES 入边）。
-      // 注意：不可用 OPTIONAL MATCH——Grafeo 对 null 边绑定的结果集物化会报
-      // "edge column 1" 错误；无出边时节点不命中任何行，语义等价且安全。
-      await run(
-        `
-        MATCH (m:Memory {id: $id})-[r]->()
-        DELETE r
-      `,
-        { id }
-      )
-
-      // 3. 关联 Project
-      const projects: ProjectEntity[] = item.projects || []
-      for (const p of projects) {
-        if (!p.name) continue
-        await run(
-          `MERGE (proj:Project {name: $name})`,
-          { name: p.name }
-        )
-        if (p.cwd) {
-          await run(
-            `MATCH (proj:Project {name: $name}) SET proj.cwd = $cwd`,
-            { name: p.name, cwd: p.cwd }
-          )
-        }
-        await run(
-          `MATCH (m:Memory {id: $id}), (proj:Project {name: $name}) CREATE (m)-[:APPLIES_TO]->(proj)`,
-          { id, name: p.name }
-        )
-      }
-
-      // 4. 关联 TechConcept
-      const techConcepts: TechConceptEntity[] = item.techConcepts || []
-      for (const t of techConcepts) {
-        if (!t.name) continue
-        await run(
-          `MERGE (tc:TechConcept {name: $name})`,
-          { name: t.name }
-        )
-        if (t.category) {
-          await run(
-            `MATCH (tc:TechConcept {name: $name}) SET tc.category = $category`,
-            { name: t.name, category: t.category }
-          )
-        }
-        await run(
-          `MATCH (m:Memory {id: $id}), (tc:TechConcept {name: $name}) CREATE (m)-[:RELATES_TO]->(tc)`,
-          { id, name: t.name }
-        )
-      }
-
-      // 5. 关联 Problem
-      const problems: ProblemEntity[] = item.problems || []
-      for (const prob of problems) {
-        if (!prob.title) continue
-        await run(
-          `MERGE (pb:Problem {title: $title})`,
-          { title: prob.title }
-        )
-        if (prob.symptom || prob.errorCode) {
-          await run(
-            `MATCH (pb:Problem {title: $title}) SET pb.symptom = $symptom, pb.errorCode = $errorCode`,
-            { title: prob.title, symptom: prob.symptom || '', errorCode: prob.errorCode || '' }
-          )
-        }
-        await run(
-          `MATCH (m:Memory {id: $id}), (pb:Problem {title: $title}) CREATE (m)-[:SOLVES]->(pb)`,
-          { id, title: prob.title }
-        )
-      }
-
-      // 6. 关联 Snippet
-      const snippets: PatternSnippetEntity[] = item.snippets || []
-      for (const snip of snippets) {
-        if (!snip.code) continue
-        await run(
-          `CREATE (ps:PatternSnippet {
-            title: $title,
-            code: $code,
-            language: $language,
-            rules: $rules
-          })`,
-          {
-            title: snip.title || '',
-            code: snip.code,
-            language: snip.language || '',
-            rules: snip.rules || ''
-          }
-        )
-        await run(
-          `MATCH (m:Memory {id: $id}), (ps:PatternSnippet {code: $code}) CREATE (m)-[:PRODUCES]->(ps)`,
-          { id, code: snip.code }
-        )
-      }
-
-      // 7. 关联演进覆盖 (SUPERSEDES)
-      const supersededIds = item.supersededIds || []
+      // 清理本节点旧 SUPERSEDES 出边后重建（保留其他记忆指向本节点的入边，与原 Grafeo 语义一致）
+      db.prepare('DELETE FROM memory_edges WHERE from_id = ? AND type = ?').run(id, 'SUPERSEDES')
       for (const oldId of supersededIds) {
         if (!oldId || oldId === id) continue
-        await run(
-          `
-          MATCH (m:Memory {id: $id}), (old:Memory {id: $oldId})
-          CREATE (m)-[:SUPERSEDES]->(old)
-        `,
-          { id, oldId }
-        )
+        db.prepare('INSERT OR IGNORE INTO memory_edges (from_id, to_id, type, created_at) VALUES (?, ?, ?, ?)')
+          .run(id, oldId, 'SUPERSEDES', now)
       }
+    })
+    run()
 
-      tx.commit()
+    // TASK-009：尽力向量化（provider=off 或失败时静默跳过，词面信号兜底；不阻塞保存结果）。
+    // 内容变更但未能重嵌时删除旧向量，避免陈旧语义继续参与召回。
+    try {
+      const emb = await embedText(`${title}\n${summary}\n${item.content}`.slice(0, 4000))
+      if (emb) upsertMemoryVector(id, emb.model, emb.vec)
+      else if (contentChanged) deleteMemoryVector(id)
     } catch (err) {
-      try {
-        tx.rollback()
-      } catch {
-        // 事务可能已失效，忽略二次回滚错误
-      }
-      throw err
+      logger.warn('[MemoryService] vector upsert failed:', err instanceof Error ? err.message : String(err))
     }
-
-    grafeoService.checkpoint()
 
     return {
       id,
@@ -464,71 +347,32 @@ class MemoryService {
       content: item.content,
       confidence,
       tags,
-      sourceMeta: item.sourceMeta,
+      sourceMeta,
       status,
       createdAt,
       updatedAt,
-      projects: item.projects || [],
-      techConcepts: item.techConcepts || [],
-      problems: item.problems || [],
-      snippets: item.snippets || [],
-      supersededIds: item.supersededIds || []
+      projects,
+      techConcepts,
+      problems,
+      snippets,
+      supersededIds
     }
   }
 
   /**
-   * 根据 ID 获取完整图记忆节点及拓扑关联
+   * 根据 ID 获取完整记忆节点及 SUPERSEDES 演进关联
    */
-  async getMemory(id: string): Promise<MemoryGraphItem | null> {
-    await grafeoService.init()
-    // P3 闭环：记录实际拉取（区别于召回命中，权重更高）
-    recallStats.logUse(id)
+  async getMemory(id: string, options: { trackUse?: boolean } = {}): Promise<MemoryGraphItem | null> {
+    // P3 闭环：记录实际拉取（区别于召回命中，权重更高）；存在性校验等内部路径可关闭
+    if (options.trackUse !== false) recallStats.logUse(id)
     try {
-      const res = await grafeoService.execute(
-        `
-        MATCH (m:Memory {id: $id})
-        OPTIONAL MATCH (m)-[:APPLIES_TO]->(p:Project)
-        OPTIONAL MATCH (m)-[:RELATES_TO]->(t:TechConcept)
-        OPTIONAL MATCH (m)-[:SOLVES]->(pb:Problem)
-        OPTIONAL MATCH (m)-[:PRODUCES]->(ps:PatternSnippet)
-        OPTIONAL MATCH (m)-[:SUPERSEDES]->(old:Memory)
-        RETURN m, p, t, pb, ps, old
-      `,
-        { id }
-      )
-
-      // SAFETY: Grafeo 返回的行结构为 [m, p, t, pb, ps, ...]，与 MemoryRow 元组一致；列缺省时为 null，下游已做空值过滤。
-      const rows = (res.rows() || []) as unknown as MemoryRow[]
-      if (rows.length === 0) return null
-
-      let mNode: RawMemoryNode | null = null
-      const projectsMap = new Map<string, ProjectEntity>()
-      const techMap = new Map<string, TechConceptEntity>()
-      const problemMap = new Map<string, ProblemEntity>()
-      const snippetMap = new Map<string, PatternSnippetEntity>()
-      const supersededSet = new Set<string>()
-
-      for (const row of rows) {
-        // row is [m, p, t, pb, ps, old]
-        const [m, p, t, pb, ps, old] = row
-        if (m && !mNode) mNode = m
-        if (p && p.name) projectsMap.set(p.name, { name: p.name, cwd: p.cwd || '' })
-        if (t && t.name) techMap.set(t.name, { name: t.name, category: t.category || 'other' })
-        if (pb && pb.title) problemMap.set(pb.title, { title: pb.title, symptom: pb.symptom, errorCode: pb.errorCode })
-        if (ps && ps.code) snippetMap.set(ps.code, { title: ps.title, code: ps.code, language: ps.language, rules: ps.rules })
-        if (old && old.id) supersededSet.add(old.id)
-      }
-
-      if (!mNode) return null
-
-      return this.formatMemoryNode(
-        mNode,
-        Array.from(projectsMap.values()),
-        Array.from(techMap.values()),
-        Array.from(problemMap.values()),
-        Array.from(snippetMap.values()),
-        Array.from(supersededSet)
-      )
+      const db = this.getDb()
+      const row = db.prepare('SELECT * FROM memories WHERE id = ?').get(id) as unknown as MemoryDbRow | undefined
+      if (!row) return null
+      const item = parseMemoryRow(row)
+      const supRows = db.prepare('SELECT to_id FROM memory_edges WHERE from_id = ? AND type = \'SUPERSEDES\'').all(id) as Array<{ to_id: string }>
+      item.supersededIds = supRows.map(r => r.to_id)
+      return item
     } catch (err) {
       logger.error('[MemoryService] Error getting memory:', err)
       return null
@@ -536,95 +380,23 @@ class MemoryService {
   }
 
   /**
-   * 列表检索记忆（支持类型、项目、技术栈、关键词搜索）
+   * 列出记忆（RFC-001：SQLite 全量读 + JS 过滤，语义与原 Grafeo 版一致）
    */
   async listMemories(options: MemoryGraphQueryOptions = {}): Promise<{ items: MemoryGraphItem[], total: number }> {
-    await grafeoService.init()
     try {
-      const whereClauses: string[] = []
-      const params: Record<string, unknown> = {}
-
-      if (options.type && options.type !== 'all') {
-        whereClauses.push('m.type = $type')
-        params.type = options.type
-      }
-
-      if (options.project) {
-        whereClauses.push('p.name = $project')
-        params.project = options.project
-      }
-
-      if (options.cwd) {
-        whereClauses.push('p.cwd CONTAINS $cwd')
-        params.cwd = options.cwd
-      }
-
-      if (options.tech) {
-        whereClauses.push('t.name = $tech')
-        params.tech = options.tech
-      }
-
-      const filterStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''
-
-      const query = `
-        MATCH (m:Memory)
-        OPTIONAL MATCH (m)-[:APPLIES_TO]->(p:Project)
-        OPTIONAL MATCH (m)-[:RELATES_TO]->(t:TechConcept)
-        OPTIONAL MATCH (m)-[:SOLVES]->(pb:Problem)
-        OPTIONAL MATCH (m)-[:PRODUCES]->(ps:PatternSnippet)
-        ${filterStr}
-        RETURN m, p, t, pb, ps
-        ORDER BY m.updatedAt DESC
-      `
-
-      const res = await grafeoService.execute(query, params)
-      // SAFETY: Grafeo 返回的行结构为 [m, p, t, pb, ps, ...]，与 MemoryRow 元组一致；列缺省时为 null，下游已做空值过滤。
-      const rows = (res.rows() || []) as unknown as MemoryRow[]
+      const db = this.getDb()
+      const rows = db.prepare('SELECT * FROM memories ORDER BY updated_at DESC').all() as unknown as MemoryDbRow[]
       if (rows.length === 0) return { items: [], total: 0 }
 
-      const memoriesMap = new Map<
-        string,
-        {
-          mNode: RawMemoryNode
-          projects: Map<string, ProjectEntity>
-          tech: Map<string, TechConceptEntity>
-          problems: Map<string, ProblemEntity>
-          snippets: Map<string, PatternSnippetEntity>
-        }
-      >()
+      let items: MemoryGraphItem[] = rows.map(r => parseMemoryRow(r))
 
-      for (const row of rows) {
-        const [m, p, t, pb, ps] = row
-        if (!m || !m.id) continue
+      // 类型过滤（原 Grafeo 版走 SQL WHERE，全量读后改 JS 过滤）
+      if (options.type && options.type !== 'all') items = items.filter(i => i.type === options.type)
 
-        if (!memoriesMap.has(m.id)) {
-          memoriesMap.set(m.id, {
-            mNode: m,
-            projects: new Map(),
-            tech: new Map(),
-            problems: new Map(),
-            snippets: new Map()
-          })
-        }
-
-        const entry = memoriesMap.get(m.id)!
-        if (p && p.name) entry.projects.set(p.name, { name: p.name, cwd: p.cwd || '' })
-        if (t && t.name) entry.tech.set(t.name, { name: t.name, category: t.category || 'other' })
-        if (pb && pb.title) entry.problems.set(pb.title, { title: pb.title, symptom: pb.symptom, errorCode: pb.errorCode })
-        if (ps && ps.code) entry.snippets.set(ps.code, { title: ps.title, code: ps.code, language: ps.language, rules: ps.rules })
-      }
-
-      let items: MemoryGraphItem[] = []
-      for (const entry of memoriesMap.values()) {
-        const item = this.formatMemoryNode(
-          entry.mNode,
-          Array.from(entry.projects.values()),
-          Array.from(entry.tech.values()),
-          Array.from(entry.problems.values()),
-          Array.from(entry.snippets.values())
-        )
-        items.push(item)
-      }
+      // 结构化过滤（实体在 JSON 列内）：project 名称精确 / 项目 cwd 包含 / tech 名称精确
+      if (options.project) items = items.filter(i => i.projects.some(p => p.name === options.project))
+      if (options.cwd) items = items.filter(i => i.projects.some(p => p.cwd.includes(options.cwd!)))
+      if (options.tech) items = items.filter(i => i.techConcepts.some(t => t.name === options.tech))
 
       // 客户端/内存层关键词模糊过滤（应对混合检索）：分词后 OR 匹配，
       // 任一词元命中任一字段即保留（多词自然语言查询不再要求整串连续出现）
@@ -661,17 +433,17 @@ class MemoryService {
    * 删除指定记忆及关联边
    */
   async deleteMemory(id: string): Promise<boolean> {
-    await grafeoService.init()
     try {
-      await grafeoService.execute(
-        `
-        MATCH (m:Memory {id: $id})
-        DETACH DELETE m
-      `,
-        { id }
-      )
-      grafeoService.checkpoint()
-      return true
+      const db = this.getDb()
+      // DETACH DELETE 语义：删记忆行 + 双向边 + 向量（实体边不落库，随 JSON 列消失）。
+      // 返回是否真的删除了记忆（旧实现无论是否存在都返回 true，调用方无法区分 404）。
+      const run = db.transaction(() => {
+        const info = db.prepare('DELETE FROM memories WHERE id = ?').run(id)
+        db.prepare('DELETE FROM memory_edges WHERE from_id = ? OR to_id = ?').run(id, id)
+        db.prepare('DELETE FROM memory_embeddings WHERE id = ?').run(id)
+        return info.changes > 0
+      })
+      return run()
     } catch (err) {
       logger.error('[MemoryService] Error deleting memory:', err)
       return false
@@ -679,7 +451,6 @@ class MemoryService {
   }
 
   /**
-   * 获取用于前端可视化拓扑图谱的数据 (Nodes & Edges)
    * 实现已拆分至 memory-graph.ts（两阶段取数，修复行级 LIMIT 截断，详见该文件）；
    * 此处保留委托以维持 MemoryService 公共 API 与既有调用方/测试不变。
    */
@@ -688,7 +459,8 @@ class MemoryService {
   }
 
   /**
-   * 获取知识图谱元数据（动态提取已存在的所有类型、项目、技术栈与统计）
+   * 知识图谱元数据（动态提取已存在的所有类型、项目、技术栈与统计）
+   * RFC-001：从 memories 表行 + JSON 实体列聚合（与原 Grafeo 节点扫描等价）
    */
   async getDistinctMeta(): Promise<{
     types: Array<{ name: string, count: number }>
@@ -696,56 +468,40 @@ class MemoryService {
     techConcepts: TechConceptEntity[]
     total: number
   }> {
-    await grafeoService.init()
     try {
-      // 1. 统计各类型数量
-      const typeRes = await grafeoService.execute('MATCH (m:Memory) RETURN m.type AS type')
-      // SAFETY: 查询 RETURN 单列 type，Grafeo 行即 [type]，与 PairRow 形状兼容。
-      const typeRows = (typeRes.rows() || []) as unknown as PairRow[]
+      const db = this.getDb()
+      const rows = db.prepare('SELECT type, projects_json, tech_concepts_json FROM memories').all() as Array<{ type: string, projects_json: string | null, tech_concepts_json: string | null }>
+
       const typeCountMap = new Map<string, number>()
+      const projectMap = new Map<string, ProjectEntity>()
+      const techMap = new Map<string, TechConceptEntity>()
       let total = 0
 
-      for (const row of typeRows) {
-        const typeName = row[0] || 'Other'
+      for (const r of rows) {
+        const typeName = r.type || 'Other'
         typeCountMap.set(typeName, (typeCountMap.get(typeName) || 0) + 1)
         total++
-      }
 
-      const types = Array.from(typeCountMap.entries()).map(([name, count]) => ({
-        name,
-        count
-      }))
-
-      // 2. 获取所有项目
-      const projRes = await grafeoService.execute('MATCH (p:Project) RETURN p.name AS name, p.cwd AS cwd')
-      // SAFETY: 查询 RETURN name, cwd 两列，与 PairRow 形状一致。
-      const projRows = (projRes.rows() || []) as unknown as PairRow[]
-      const projectMap = new Map<string, ProjectEntity>()
-      for (const row of projRows) {
-        const [name, cwd] = row
-        if (name && !projectMap.has(name)) {
-          projectMap.set(name, { name, cwd: cwd || '' })
+        try {
+          for (const p of JSON.parse(r.projects_json || '[]') as ProjectEntity[]) {
+            if (p.name && !projectMap.has(p.name)) projectMap.set(p.name, { name: p.name, cwd: p.cwd || '' })
+          }
+        } catch {
+          // 忽略损坏 JSON 行
+        }
+        try {
+          for (const t of JSON.parse(r.tech_concepts_json || '[]') as TechConceptEntity[]) {
+            if (t.name && !techMap.has(t.name)) techMap.set(t.name, { name: t.name, category: t.category || 'other' })
+          }
+        } catch {
+          // 忽略损坏 JSON 行
         }
       }
 
-      // 3. 获取所有技术概念
-      const techRes = await grafeoService.execute('MATCH (t:TechConcept) RETURN t.name AS name, t.category AS category')
-      // SAFETY: 查询 RETURN name, category 两列，与 PairRow 形状一致。
-      const techRows = (techRes.rows() || []) as unknown as PairRow[]
-      const techMap = new Map<string, TechConceptEntity>()
-      for (const row of techRows) {
-        const [name, category] = row
-        if (name && !techMap.has(name)) {
-          techMap.set(name, { name, category: category || 'other' })
-        }
-      }
-
-      return {
-        types,
-        projects: Array.from(projectMap.values()),
-        techConcepts: Array.from(techMap.values()),
-        total
-      }
+      const types = Array.from(typeCountMap.entries()).map(([name, count]) => ({ name, count }))
+      const projects = Array.from(projectMap.values())
+      const techConcepts = Array.from(techMap.values())
+      return { types, projects, techConcepts, total }
     } catch (err) {
       logger.error('[MemoryService] Error getting distinct meta:', err)
       return { types: [], projects: [], techConcepts: [], total: 0 }
@@ -763,12 +519,15 @@ class MemoryService {
     limit?: number
     /** 调用来源标识（mcp / rest），用于召回事件归因 */
     source?: string
+    /** 查询向量注入（评测基准/测试用确定性实现）；缺省时按 HUB_EMBEDDING 配置在线向量化 */
+    queryVector?: number[]
   }): Promise<MemoryRecallItem[]> {
+    // 候选池不带 search 前置过滤（TASK-009）：CONTAINS 会杀死语义召回——同义不同词的
+    // 记忆根本进不了候选；相关度区分交给多信号排序在全量池（500 封顶）内完成
     const { items } = await this.listMemories({
       type: params.type,
       cwd: params.cwd,
-      search: params.query,
-      limit: params.limit || 10
+      limit: 500
     })
 
     // P2 质量门：draft（低置信/证据存疑）不进召回，仅在 memory 页可见可提升
@@ -780,33 +539,41 @@ class MemoryService {
       ? recallable.filter(item => !supersededOldIds.has(item.id))
       : recallable
 
-    // 如果指定了 tech，优先排序匹配技术栈的条目
-    if (params.tech && params.tech.length > 0) {
-      const techSet = new Set(params.tech.map(t => t.toLowerCase()))
-      active.sort((a, b) => {
-        const aMatches = a.techConcepts.filter(t => techSet.has(t.name.toLowerCase())).length
-        const bMatches = b.techConcepts.filter(t => techSet.has(t.name.toLowerCase())).length
-        return bMatches - aMatches
-      })
+    // ---- TASK-009 多信号排序：cosine(语义) + lexical(词面覆盖) + engagement(反馈)
+    //      + freshness(时效) + confidence(校准后) + techBoost，权重经 HUB_RECALL_WEIGHTS 可配 ----
+    const queryTokens = tokenizeRecallQuery(params.query || '')
+    let queryVec = params.queryVector ?? null
+    let queryModel: string | undefined
+    if (!queryVec && (params.query || '').trim()) {
+      const emb = await embedText(params.query || '')
+      if (emb) {
+        queryVec = emb.vec
+        queryModel = emb.model
+      }
     }
-
-    // P3 质量分融合：confidence 40% + 命中/使用/反馈 40% + 时效 20%
+    // 只取与查询向量同模型、同维度的候选向量：换模型后旧向量自动失效
+    const vecMap = queryVec
+      ? getMemoryVectors(active.map(i => i.id), { model: queryModel, dim: queryVec.length })
+      : new Map<string, number[]>()
     const statsMap = recallStats.getAll()
-    const now = Date.now()
-    const qualityOf = (item: MemoryGraphItem): number => {
-      const conf = Math.min(100, Math.max(0, item.confidence)) / 100
-      const s = statsMap.get(item.id)
-      const feedback = s ? (s.useful - s.not_useful) : 0
-      const engagement = s
-        ? Math.min(1, (s.recall_count * 0.05 + s.use_count * 0.15 + Math.max(0, feedback) * 0.25))
-        : 0
-      const ageDays = (now - item.updatedAt) / 86_400_000
-      const freshness = Math.exp(-ageDays / 90) // 90 天半衰期
-      return conf * 0.4 + engagement * 0.4 + freshness * 0.2
-    }
-    active.sort((a, b) => qualityOf(b) - qualityOf(a))
+    const techSet = new Set((params.tech || []).map(t => t.toLowerCase()))
 
-    const limited = active.slice(0, params.limit || 10)
+    const ranked = rankRecallCandidates(
+      queryTokens,
+      queryVec,
+      active.map(item => ({
+        ...item, // 泛型透传完整字段（toRecallItem 需要 tags/techConcepts/projects 等）
+        vec: vecMap.get(item.id) ?? null,
+        stats: statsMap.get(item.id) ?? null,
+        techBoost: techSet.size > 0
+          ? item.techConcepts.filter(t => techSet.has(t.name.toLowerCase())).length / techSet.size
+          : 0
+      })),
+      parseRecallWeights(process.env.HUB_RECALL_WEIGHTS),
+      Date.now()
+    )
+
+    const limited = ranked.slice(0, params.limit || 10)
     // P3 闭环：记录召回命中（供后续质量分与热度统计）
     recallStats.logRecall(limited.map(item => item.id))
     // 召回效果度量（曝光侧）：记录本次调用的 cwd/来源等上下文，供摩擦率归因分析
@@ -823,16 +590,13 @@ class MemoryService {
 
   /** P3：被新版本覆盖（SUPERSEDES 入边）的记忆 id 集合 */
   private async getSupersededIds(): Promise<Set<string>> {
-    await grafeoService.init()
     try {
-      const res = await grafeoService.execute(
-        `MATCH (old:Memory)<-[:SUPERSEDES]-(:Memory) RETURN DISTINCT old.id AS id`
-      )
-      const rows = Array.isArray(res) ? res : ((res as { records?: unknown[] })?.records ?? [])
+      const rows = this.getDb().prepare(
+        'SELECT DISTINCT to_id AS id FROM memory_edges WHERE type = \'SUPERSEDES\''
+      ).all() as Array<{ id: string }>
       const ids = new Set<string>()
-      for (const row of rows as Array<{ id?: string } | Record<string, unknown>>) {
-        const id = (row as { id?: string })?.id
-        if (id) ids.add(id)
+      for (const row of rows) {
+        if (row.id) ids.add(row.id)
       }
       return ids
     } catch {
@@ -844,13 +608,10 @@ class MemoryService {
    * P2 状态提升：draft → confirmed（memory 页人工确认入口）
    */
   async confirmMemory(id: string): Promise<boolean> {
-    await grafeoService.init()
     try {
-      await grafeoService.execute(
-        `MATCH (m:Memory {id: $id}) SET m.status = 'confirmed', m.updatedAt = $updatedAt`,
-        { id, updatedAt: Date.now() }
-      )
-      grafeoService.checkpoint()
+      this.getDb().prepare(
+        'UPDATE memories SET status = \'confirmed\', updated_at = ? WHERE id = ?'
+      ).run(Date.now(), id)
       return true
     } catch (err) {
       logger.error('[MemoryService] Error confirming memory:', err)
@@ -875,50 +636,6 @@ class MemoryService {
       projects: item.projects.map(p => ({ name: p.name, cwd: p.cwd })),
       techConcepts: item.techConcepts.map(t => ({ name: t.name, category: t.category })),
       problems: item.problems.map(p => ({ title: p.title }))
-    }
-  }
-
-  private formatMemoryNode(
-    m: RawMemoryNode,
-    projects: ProjectEntity[] = [],
-    techConcepts: TechConceptEntity[] = [],
-    problems: ProblemEntity[] = [],
-    snippets: PatternSnippetEntity[] = [],
-    supersededIds: string[] = []
-  ): MemoryGraphItem {
-    let tags: string[]
-    let sourceMeta: MemoryNodeData['sourceMeta']
-
-    try {
-      tags = JSON.parse(m.tagsJson || '[]')
-    } catch {
-      tags = []
-    }
-
-    try {
-      sourceMeta = JSON.parse(m.sourceMetaJson || '{}')
-    } catch {
-      sourceMeta = {}
-    }
-
-    return {
-      id: m.id,
-      title: m.title || '',
-      type: m.type || 'BestPractice',
-      summary: m.summary || '',
-      content: m.content || '',
-      confidence: m.confidence || 90,
-      tags,
-      sourceMeta,
-      // 存量节点（P2 前写入）无 status 属性，视为 confirmed
-      status: m.status === 'draft' ? 'draft' : 'confirmed',
-      createdAt: Number(m.createdAt) || Date.now(),
-      updatedAt: Number(m.updatedAt) || Date.now(),
-      projects,
-      techConcepts,
-      problems,
-      snippets,
-      supersededIds
     }
   }
 }

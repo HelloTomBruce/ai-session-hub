@@ -125,6 +125,8 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 4) migrateSessionEvaluationsV4(db)
   if (currentVersion < 8) dropPrescriptionsV8(db)
   if (currentVersion < 11) migrateV11(db)
+  if (currentVersion < 12) migrateV12(db)
+  if (currentVersion < 13) migrateV13(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -160,6 +162,33 @@ function dropPrescriptionsV8(db: Database.Database): void {
     db.exec('DROP TABLE IF EXISTS prescriptions')
   } catch (err) {
     logger.error('[DB] Failed to drop prescriptions table:', err)
+  }
+}
+
+/**
+ * v13：记忆主存储迁移到 SQLite（RFC-001 采纳）。memories/memory_edges 由
+ * CREATE_SCHEMA_SQL 统一建表（IF NOT EXISTS），此处仅确保版本戳推进。
+ */
+function migrateV13(db: Database.Database): void {
+  void db
+}
+
+/**
+ * v12：记忆向量索引表（TASK-009 召回重构）。幂等（CREATE IF NOT EXISTS）。
+ */
+function migrateV12(db: Database.Database): void {
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS memory_embeddings (
+        id TEXT PRIMARY KEY,
+        model TEXT NOT NULL DEFAULT '',
+        dim INTEGER NOT NULL DEFAULT 0,
+        vec BLOB,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      )
+    `)
+  } catch (err) {
+    logger.error('[DB] Failed to migrate v12 objects:', err)
   }
 }
 

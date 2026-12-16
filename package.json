@@ -9,8 +9,8 @@
   "scripts": {
     "build:packages": "pnpm --filter \"./packages/**\" build",
     "build": "pnpm run build:packages && nuxt build",
-    "start": "node scripts/check-db-lock.mjs && HOST=${HOST:-127.0.0.1} PORT=${PORT:-3877} node .output/server/index.mjs",
-    "dev": "node scripts/check-db-lock.mjs && nuxt dev",
+    "start": "HOST=${HOST:-127.0.0.1} PORT=${PORT:-3877} node .output/server/index.mjs",
+    "dev": "nuxt dev",
     "preview": "nuxt preview",
     "postinstall": "pnpm run build:packages && nuxt prepare",
     "lint": "eslint .",
@@ -21,7 +21,6 @@
     "pub": "pnpm build && node scripts/build-npm-package.mjs && npm publish ./dist-npm"
   },
   "dependencies": {
-    "@grafeo-db/js": "^0.5.42",
     "@iconify-json/lucide": "^1.2.127",
     "@iconify-json/simple-icons": "^1.2.94",
     "@modelcontextprotocol/sdk": "^1.30.0",
@@ -44,6 +43,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/public-sans": "^5.3.0",
+    "@grafeo-db/js": "^0.5.42",
     "@nuxt/eslint": "^1.17.0",
     "@types/better-sqlite3": "^9.6.0",
     "eslint": "^10.9.1",

@@ -1,6 +1,7 @@
 import '../../utils/session-service'
 import { adapterRegistry } from '../../utils/adapter-registry'
-import { knowledgeService, type KnowledgeItem } from '../../utils/knowledge-service'
+import type { KnowledgeItem } from '../../utils/knowledge-service'
+import { listVaultItems } from '../../utils/knowledge-migration'
 import { cacheService } from '../../utils/cache-service'
 import { recallStats } from '../../utils/recall-stats'
 
@@ -152,7 +153,7 @@ export default defineEventHandler(async (_event) => {
     const allSessions = cacheService.isAvailable()
       ? cacheService.getCachedSessions()
       : adapterRegistry.getAllSessions()
-    const { items: vaultItems } = knowledgeService.listItems({ limit: 1000 })
+    const { items: vaultItems } = await listVaultItems({ limit: 1000 })
 
     // 1. Basic Stats
     const totalSessions = allSessions.length

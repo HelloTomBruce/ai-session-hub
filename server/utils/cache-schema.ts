@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 11
+export const SCHEMA_VERSION = 13
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -169,6 +169,47 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at);
+
+-- 记忆主存储（RFC-001 采纳：Grafeo → SQLite，TASK-014）
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL DEFAULT 'BestPractice',
+  title TEXT NOT NULL,
+  summary TEXT DEFAULT '',
+  content TEXT DEFAULT '',
+  confidence INTEGER DEFAULT 90,
+  tags_json TEXT DEFAULT '[]',
+  source_meta_json TEXT DEFAULT '{}',
+  status TEXT DEFAULT 'confirmed',
+  projects_json TEXT DEFAULT '[]',
+  tech_concepts_json TEXT DEFAULT '[]',
+  problems_json TEXT DEFAULT '[]',
+  snippets_json TEXT DEFAULT '[]',
+  created_at INTEGER,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_memories_type ON memories(type);
+CREATE INDEX IF NOT EXISTS idx_memories_updated ON memories(updated_at);
+
+-- 记忆间边（当前仅 SUPERSEDES 演进链；实体关联由 memories 表 JSON 列派生）
+CREATE TABLE IF NOT EXISTS memory_edges (
+  from_id TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (from_id, to_id, type)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_edges_to ON memory_edges(to_id, type);
+
+-- 记忆向量索引（TASK-009）：id 对应 Grafeo Memory 节点，向量按 JSON 序列化存 BLOB；
+-- 单机规模（<10 万条）召回时内存暴力余弦即可，不引入向量库
+CREATE TABLE IF NOT EXISTS memory_embeddings (
+  id TEXT PRIMARY KEY,
+  model TEXT NOT NULL DEFAULT '',
+  dim INTEGER NOT NULL DEFAULT 0,
+  vec BLOB,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
 `.trim()
 
 // 插入/更新 FTS 索引
