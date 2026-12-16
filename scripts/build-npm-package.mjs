@@ -83,4 +83,4 @@ for (const f of ['README.md', 'LICENSE', '.env.example']) {
 
 const sizeMB = (fs.statSync(path.join(dist, '.output', 'server', 'index.mjs')).size / 1e6).toFixed(1)
 console.log(`[npm-pkg] dist-npm 就绪: version=${version}, dependencies=${Object.keys(dependencies).length} 项, server entry ${(sizeMB)}MB`)
-console.log('[npm-pkg] 下一步: npm pack dist-npm（打包含内容清单）→ npm publish dist-npm（发布需 npm 账号）')
+console.log('[npm-pkg] 由 pnpm pub 链继续执行 npm publish ./dist-npm 完成发布')

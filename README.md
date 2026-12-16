@@ -299,16 +299,14 @@ MIT License © 2026 Session Hub Contributors.
 
 ## 📦 发布 npm 包（维护者）
 
-版本号以仓库根 `package.json` 的 `version` 为唯一事实源，发布前先递增（遵循 SemVer）：
+一条命令完成构建 → 装配 → 发布（版本号以仓库根 `package.json` 的 `version` 为唯一事实源，发布前先递增，遵循 SemVer）：
 
 ```bash
-pnpm build                             # 1. 产出 .output（含构建期权威外部化清单）
-node scripts/build-npm-package.mjs     # 2. 装配受控发布目录 dist-npm/
-                                       #    （dependencies 精确锁定构建时版本；
-                                       #     平台原生二进制由用户端 optionalDependencies 解析）
-npm pack dist-npm                      # 3. 校验打包清单与体积
-npm publish dist-npm                   # 4. 发布（需 npm 账号与 2FA）
+npm login            # 仅首次需要：登录 npm 账号（含 2FA 验证）
+pnpm pub             # 构建产出 .output → 装配 dist-npm → npm publish
 ```
 
-注意：`dist-npm` 装配时会剔除 `.output/server/node_modules`（构建机的平台二进制不随包分发），
+`pnpm pub` 内部等价于 `pnpm build && node scripts/build-npm-package.mjs && npm publish ./dist-npm`：
+dependencies 从构建产物权威清单精确锁定，平台原生二进制由用户端 optionalDependencies 解析；
+`dist-npm` 装配时会剔除 `.output/server/node_modules`（构建机的平台二进制不随包分发），
 发布后如需本地 `pnpm start`，重新执行 `pnpm build` 即可。
