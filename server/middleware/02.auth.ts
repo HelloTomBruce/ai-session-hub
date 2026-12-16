@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
+
+import { hubHome } from '../utils/db'
 
 import type { H3Event } from 'h3'
 
@@ -130,11 +131,8 @@ export function maskToken(token?: string | null): string {
   return `${head}${'*'.repeat(rest)}`
 }
 
-/** 数据目录：与 HUB_HOME 语义保持一致（见 .env.example / AGENTS.md） */
-export function hubHome(): string {
-  const fromEnv = process.env.HUB_HOME?.trim()
-  return fromEnv || join(homedir(), '.session-hub')
-}
+/** 数据目录：统一走 server/utils/db 的 hubHome（HUB_HOME 优先 + node:test 防呆），此前此处有一份未带防呆的副本 */
+export { hubHome }
 
 export function hubTokenFile(): string {
   return join(hubHome(), 'hub-token')

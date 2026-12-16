@@ -1,7 +1,7 @@
 import { logger } from './logger'
+import { hubFile } from './db'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { GrafeoDB } from '@grafeo-db/js'
 
 class GrafeoService {
@@ -11,8 +11,9 @@ class GrafeoService {
   private initPromise: Promise<void> | null = null
 
   constructor() {
-    const baseDir = path.join(os.homedir(), '.session-hub')
-    this.dbPath = path.join(baseDir, 'memory.grafeo')
+    // 数据目录统一走 hubFile()：HUB_HOME 优先（测试隔离），否则 ~/.session-hub。
+    // 此前硬编码 homedir 导致 node:test 触达 DB 时直写真实数据目录（TASK-003 泄漏根因）。
+    this.dbPath = hubFile('memory.grafeo')
   }
 
   /**

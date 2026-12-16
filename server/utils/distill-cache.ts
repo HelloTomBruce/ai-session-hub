@@ -1,13 +1,13 @@
 import { logger } from './logger'
+import { hubHome } from './db'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import type { SingleSessionSummary, SummaryStore } from '@session-hub/analyzer'
 
 // 类型契约已归属 @session-hub/analyzer；此处 re-export 保持既有 import 兼容
 export type { SingleSessionSummary }
 
-const CACHE_DIR = path.join(os.homedir(), '.session-hub', 'cache', 'distill')
+const CACHE_DIR = path.join(hubHome(), 'cache', 'distill')
 
 function ensureCacheDir() {
   if (!fs.existsSync(CACHE_DIR)) {

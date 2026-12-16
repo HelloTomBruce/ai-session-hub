@@ -20,6 +20,15 @@ import { SCHEMA_VERSION, CREATE_SCHEMA_SQL } from './cache-schema'
 /** 数据目录：HUB_HOME 优先，否则 ~/.session-hub */
 export function hubHome(): string {
   const override = process.env.HUB_HOME?.trim()
+  if (!override && process.env.NODE_TEST_CONTEXT) {
+    // 测试隔离防呆：node:test 进程内不设 HUB_HOME 就触达数据目录，会直写用户真实
+    // ~/.session-hub（历史上曾把测试残留节点写进生产 Grafeo 库）。让问题在第一次
+    // 路径解析时就快速失败，而不是静默污染生产数据。
+    throw new Error(
+      '[hubHome] 检测到 node:test 测试环境但未设置 HUB_HOME：测试将直写用户真实数据目录。'
+      + '请在测试命令中显式设置 HUB_HOME（如 HUB_HOME=.test-hub，参见 package.json test 脚本）。'
+    )
+  }
   return override ? path.resolve(override) : path.join(os.homedir(), '.session-hub')
 }
 
@@ -115,6 +124,7 @@ function migrate(db: Database.Database): void {
 
   if (currentVersion < 4) migrateSessionEvaluationsV4(db)
   if (currentVersion < 8) dropPrescriptionsV8(db)
+  if (currentVersion < 11) migrateV11(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -150,6 +160,49 @@ function dropPrescriptionsV8(db: Database.Database): void {
     db.exec('DROP TABLE IF EXISTS prescriptions')
   } catch (err) {
     logger.error('[DB] Failed to drop prescriptions table:', err)
+  }
+}
+
+/**
+ * v11：
+ * 1. sessions_cache 拆分 meta_hash / content_hash（标题等元信息变化不再触发消息与 FTS 全量重建）
+ * 2. deleted_sessions 补 (platform, deleted_at) 联合索引（墓碑 TTL 清理按平台+时间扫描）
+ * 3. 新建 sync_runs 同步指标表
+ * 全部幂等（列存在即跳过）。
+ */
+function migrateV11(db: Database.Database): void {
+  const columns = db.prepare('PRAGMA table_info(sessions_cache)').all() as Array<{ name: string }>
+  const existing = new Set(columns.map(c => c.name))
+  const additions: Array<[string, string]> = [
+    ['meta_hash', 'ALTER TABLE sessions_cache ADD COLUMN meta_hash TEXT'],
+    ['content_hash', 'ALTER TABLE sessions_cache ADD COLUMN content_hash TEXT']
+  ]
+  for (const [name, ddl] of additions) {
+    if (existing.has(name)) continue
+    try {
+      db.exec(ddl)
+    } catch (err) {
+      logger.error(`[DB] Failed to add column ${name}:`, err)
+    }
+  }
+
+  try {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_deleted_sessions_platform_deleted_at ON deleted_sessions(platform, deleted_at)')
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sync_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        synced INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        errors INTEGER NOT NULL DEFAULT 0,
+        skipped INTEGER NOT NULL DEFAULT 0,
+        plugins_json TEXT DEFAULT '[]'
+      )
+    `)
+    db.exec('CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at)')
+  } catch (err) {
+    logger.error('[DB] Failed to migrate v11 objects:', err)
   }
 }
 

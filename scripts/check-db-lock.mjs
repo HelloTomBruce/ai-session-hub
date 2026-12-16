@@ -12,6 +12,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 const dbPath = path.join(os.homedir(), '.session-hub', 'memory.grafeo')
+// 注意：此处有意使用真实 homedir 而非 hubHome()/HUB_HOME——本脚本是生产/开发
+// 服务「启动前」对真实数据目录的占用探测，不参与测试（测试走 HUB_HOME 隔离，
+// 不经此脚本）。勿将其改为 HUB_HOME 感知，否则启动自检会看错目录。
 const require = createRequire(path.join(process.cwd(), 'package.json'))
 
 let GrafeoDB

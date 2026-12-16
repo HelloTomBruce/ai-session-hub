@@ -1,14 +1,14 @@
 import { logger } from './logger'
+import { hubHome } from './db'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import type { AIEvaluationResult, ReportStore } from '@session-hub/analyzer'
 
 // 类型契约已归属 @session-hub/analyzer；此处 re-export 保持既有 import 兼容
 export type { AIEvaluationResult }
 
 // AI 深度诊断报告的统一存储目录（与 diagnose 相关接口保持一致）
-export const DIAGNOSIS_DIR = path.join(os.homedir(), '.session-hub', 'diagnoses')
+export const DIAGNOSIS_DIR = path.join(hubHome(), 'diagnoses')
 
 /**
  * 返回已完成 AI 深度诊断（即存在本地诊断报告文件）的会话 ID 集合。
