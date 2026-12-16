@@ -254,7 +254,7 @@ async function cmdHarvest(countStr = '5') {
   const count = parseInt(countStr, 10) || 5
   const isOnline = await checkServerOnline()
 
-  console.log(bold(`\n🌾 正在启动自动收割流水线 (目标: ${count} 条候选会话)...\n`))
+  console.log(bold(`\n🌾 正在生成候选草稿 (目标: ${count} 条候选会话)...\n`))
 
   if (isOnline) {
     try {
@@ -281,11 +281,11 @@ function displayHarvestResult(result) {
     return
   }
 
-  console.log(`扫描完成: 总计扫描 ${result.totalScanned} 条  |  ${green(`成功入库 ${result.harvested} 条`)}  |  ${gray(`跳过 ${result.skipped} 条`)}  |  ${red(`失败 ${result.failed} 条`)}\n`)
+  console.log(`扫描完成: 总计扫描 ${result.totalScanned} 条  |  ${green(`生成草稿 ${result.harvested} 条`)}  |  ${gray(`跳过 ${result.skipped} 条`)}  |  ${red(`失败 ${result.failed} 条`)}\n`)
 
   for (const r of result.records) {
     if (r.status === 'harvested') {
-      console.log(` ${green('✔ [已入库]')} ${bold(r.title)}`)
+      console.log(` ${green('✔ [草稿]')} ${bold(r.title)}`)
       console.log(`   ${gray('Memory ID:')} ${r.memoryId}`)
     } else if (r.status === 'skipped') {
       console.log(` ${gray('○ [已跳过]')} ${r.title} ${gray(`(${r.reason})`)}`)
@@ -293,7 +293,7 @@ function displayHarvestResult(result) {
       console.log(` ${red('✖ [失 败]')} ${r.title} ${gray(`(${r.reason})`)}`)
     }
   }
-  console.log('')
+  console.log(`\n${gray('草稿不进召回：请到 Session Hub「记忆」页确认后进入召回池。')}`)
 }
 
 async function main() {

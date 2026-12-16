@@ -64,7 +64,7 @@ type MemoryRow = [
 type PairRow = [string | undefined, string | undefined]
 
 /** 统一去重写入的动作语义 */
-export type MemoryDedupAction = 'created' | 'updated-session' | 'updated-title' | 'superseded' | 'semantic-duplicate'
+export type MemoryDedupAction = 'created' | 'updated-session' | 'updated-title' | 'superseded' | 'semantic-duplicate' | 'draft-skipped'
 
 /** 语义去重阈值：summary/content 相似度达到该值的「换标题重复」不再静默新建 */
 export const SEMANTIC_DUP_SIMILARITY = 0.9
@@ -119,10 +119,17 @@ class MemoryService {
   ): Promise<SaveWithDedupResult> {
     await grafeoService.init()
 
+    // draft 不得降级覆盖 confirmed（TASK-008）：收割草稿重复命中已确认记忆时保留原状，
+    // 否则同会话重复收割 / 同标题命中会把已确认记忆写回草稿并退出召回池
+    const incomingIsDraft = (item.status || 'confirmed') === 'draft'
+
     // 1. 同源会话去重（sourceMetaJson 粗筛 + JS 精校，替代旧的全量 listMemories(500)）
     if (sessionKey?.sessionId) {
       const bySession = await this.findMemoryBySessionKey(sessionKey)
       if (bySession) {
+        if (incomingIsDraft && bySession.status !== 'draft') {
+          return { item: bySession, dedup: 'draft-skipped' }
+        }
         const saved = await this.saveMemory({ ...item, id: bySession.id, createdAt: bySession.createdAt })
         return { item: saved, dedup: 'updated-session' }
       }
@@ -131,6 +138,10 @@ class MemoryService {
     // 2. 同类型同标题去重
     const byTitle = await this.findMemoryByTitle(type, normTitle)
     if (byTitle) {
+      // 同上：草稿不降级 confirmed，也不得借「演进」挤掉已确认记忆（supersede 会把它踢出召回）
+      if (incomingIsDraft && byTitle.status !== 'draft') {
+        return { item: byTitle, dedup: 'draft-skipped' }
+      }
       const sim = contentSimilarity(byTitle.content, item.content)
       if (sim >= 0.8) {
         const saved = await this.saveMemory({ ...item, id: byTitle.id, createdAt: byTitle.createdAt })

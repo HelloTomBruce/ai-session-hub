@@ -97,7 +97,10 @@ class KnowledgeHarvestService {
         title: draft.title,
         content: draft.content,
         sourceMeta,
-        projects
+        projects,
+        // draft-first（TASK-008）：自动收割产出一律先入草稿，经 memory 页确认后才进召回；
+        // 历史教训：自动收割曾批量产出目录转述伪装的知识资产污染召回池
+        status: 'draft'
       },
       { sessionId: session.id, platform: session.cli }
     )

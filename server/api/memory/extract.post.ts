@@ -2,7 +2,8 @@ import { extractMemoryFromSession, type ExtractedMemory } from '../../utils/memo
 import { memoryService } from '../../utils/memory-service'
 import type { MemoryExtractInput, MemoryGraphItem } from '../../utils/memory-types'
 
-/** 证据锚定处置（P1+P2）：编造嫌疑 → 降置信并标 draft；补齐会话溯源 */
+/** 证据锚定处置（TASK-008 draft-first）：抽取产物一律先入草稿（memory 页确认后进召回）；
+ *  有引文但全部校验失败：编造嫌疑 → 额外降置信 */
 function applyEvidenceVerdict(extracted: ExtractedMemory, origin?: { sessionId?: string, platform?: string }): Partial<MemoryGraphItem> {
   const { evidenceVerified, ...rest } = extracted
   const sourceMeta: MemoryGraphItem['sourceMeta'] = {
@@ -10,11 +11,10 @@ function applyEvidenceVerdict(extracted: ExtractedMemory, origin?: { sessionId?:
     evidenceVerified,
     ...(origin?.sessionId ? { sessionId: origin.sessionId, sessionTitle: extracted.title } : {})
   }
-  // 有引文但全部校验失败：编造嫌疑 → 低置信 + draft（不进召回，memory 页可人工确认提升）
   if (evidenceVerified.total > 0 && evidenceVerified.passed === 0) {
     return { ...rest, sourceMeta, confidence: Math.min(rest.confidence ?? 90, 45), status: 'draft' }
   }
-  return { ...rest, sourceMeta }
+  return { ...rest, sourceMeta, status: 'draft' }
 }
 
 export default defineEventHandler(async (event) => {
