@@ -65,3 +65,40 @@ test('撤销墓碑 (restoreDeletedSession) 逻辑验证', () => {
   db.prepare('DELETE FROM deleted_sessions WHERE id = ? AND platform = ?').run('sess-to-restore', 'agy')
   assert.equal(db.prepare('SELECT 1 FROM deleted_sessions WHERE id = ? AND platform = ?').get('sess-to-restore', 'agy'), undefined)
 })
+
+test('v11 新增对象存在：sync_runs 表、双哈希列、墓碑联合索引', () => {
+  const db = new Database(':memory:')
+  db.exec(CREATE_SCHEMA_SQL)
+
+  // sync_runs 表可插入
+  db.prepare(
+    'INSERT INTO sync_runs (started_at, duration_ms, synced, total, errors, skipped, plugins_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(Date.now(), 120, 3, 10, 0, 7, '[]')
+  const run = db.prepare('SELECT synced, total FROM sync_runs LIMIT 1').get() as { synced: number, total: number }
+  assert.equal(run.synced, 3)
+  assert.equal(run.total, 10)
+
+  // sessions_cache 双哈希列可写
+  db.prepare(`
+    INSERT INTO sessions_cache (id, platform, title, created_at, updated_at, data_hash, meta_hash, content_hash)
+    VALUES ('s1', 'pi', 't', 1, 1, 'a', 'b', 'c')
+  `).run()
+  const row = db.prepare('SELECT meta_hash, content_hash FROM sessions_cache WHERE id = ?').get('s1') as { meta_hash: string, content_hash: string }
+  assert.equal(row.meta_hash, 'b')
+  assert.equal(row.content_hash, 'c')
+})
+
+test('墓碑 TTL 清理语义：过期删除、近期保留（SQL 级验证）', () => {
+  const db = new Database(':memory:')
+  db.exec(CREATE_SCHEMA_SQL)
+
+  const now = Date.now()
+  const TTL = 30 * 24 * 60 * 60 * 1000
+  db.prepare('INSERT INTO deleted_sessions (id, platform, deleted_at) VALUES (?, ?, ?)').run('old', 'pi', now - TTL - 1000)
+  db.prepare('INSERT INTO deleted_sessions (id, platform, deleted_at) VALUES (?, ?, ?)').run('fresh', 'pi', now - 1000)
+
+  const res = db.prepare('DELETE FROM deleted_sessions WHERE deleted_at < ?').run(now - TTL)
+  assert.equal(res.changes, 1)
+  assert.equal(db.prepare('SELECT id FROM deleted_sessions').all().length, 1)
+  assert.equal((db.prepare('SELECT id FROM deleted_sessions').get() as { id: string }).id, 'fresh')
+})

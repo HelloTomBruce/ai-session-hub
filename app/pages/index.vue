@@ -124,12 +124,83 @@ const formatTime = (ts?: number) => {
 }
 
 // Data fetching
+// 服务端分页：首次拉 PAGE_SIZE 条，渲染层触底消耗完后自动拉下一页追加。
+// 标签过滤是应用层过滤，仍走全量窗口（2000 条封顶），不参与服务端分页。
+const PAGE_SIZE = 200
 const { data: statsData, refresh: refreshStats } = await useFetch<{ success: boolean, data: StatsData }>('/api/cli/stats')
-const { data: sessionData, pending, refresh: refreshSessions } = await useFetch<{ success: boolean, total: number, data: UnifiedSession[] }>(
-  () => `/api/sessions?cli=${currentTab.value}&q=${encodeURIComponent(searchQuery.value)}${activeTagFilter.value ? '&tag=' + encodeURIComponent(activeTagFilter.value) : ''}`
-)
 
-const sessions = computed(() => sessionData.value?.data || [])
+interface SessionListResponse { success: boolean, total: number, data: UnifiedSession[], truncated?: boolean }
+const buildListUrl = (offset: number) =>
+  `/api/sessions?cli=${currentTab.value}&q=${encodeURIComponent(searchQuery.value)}&pageSize=${PAGE_SIZE}&offset=${offset}${activeTagFilter.value ? '&tag=' + encodeURIComponent(activeTagFilter.value) : ''}`
+
+const sessionList = ref<UnifiedSession[]>([])
+const totalCountFromApi = ref(0)
+const hasMorePages = ref(false)
+const pending = ref(true)
+const loadingMore = ref(false)
+const fetchError = ref<string | null>(null)
+
+// 请求序号守卫：$fetch 不像 useFetch 那样自动取消前次请求，
+// 快速输入/连续翻页时慢响应后到会覆盖新结果——只应用最新一次请求的数据
+let sessionReqSeq = 0
+
+// 搜索输入防抖：输入框即时回显（searchInput），300ms 后才提交查询（searchQuery）
+const searchInput = ref(searchQuery.value)
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+watch(searchInput, (v) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchQuery.value = v
+  }, 300)
+})
+watch(searchQuery, (v) => {
+  searchInput.value = v
+})
+
+const buildPageUrl = () =>
+  `/api/sessions?cli=${currentTab.value}&q=${encodeURIComponent(searchQuery.value)}&pageSize=${PAGE_SIZE}&offset=${sessionList.value.length}${activeTagFilter.value ? '&tag=' + encodeURIComponent(activeTagFilter.value) : ''}`
+
+const refreshSessions = async () => {
+  const seq = ++sessionReqSeq
+  pending.value = true
+  fetchError.value = null
+  try {
+    const res = await $fetch<SessionListResponse>(buildListUrl(0))
+    if (seq !== sessionReqSeq) return // 已有更新的请求，丢弃过期响应
+    sessionList.value = res.data || []
+    totalCountFromApi.value = res.total || 0
+    hasMorePages.value = Boolean(res.truncated)
+  } catch (err) {
+    if (seq !== sessionReqSeq) return
+    fetchError.value = (err as { message?: string })?.message || '加载失败'
+  } finally {
+    if (seq === sessionReqSeq) pending.value = false
+  }
+}
+
+// 首次加载（SSR 与 CSR 通用）
+await refreshSessions()
+
+const loadNextPage = async () => {
+  if (!hasMorePages.value || loadingMore.value || activeTagFilter.value) return
+  const seq = ++sessionReqSeq
+  loadingMore.value = true
+  try {
+    const res = await $fetch<SessionListResponse>(buildPageUrl())
+    if (seq !== sessionReqSeq) return // 期间发生了刷新/翻页，丢弃过期页
+    sessionList.value = sessionList.value.concat(res.data || [])
+    totalCountFromApi.value = res.total || totalCountFromApi.value
+    hasMorePages.value = Boolean(res.truncated)
+  } catch {
+    // 加载下一页失败保持现状，用户可继续重试
+  } finally {
+    if (seq === sessionReqSeq) loadingMore.value = false
+  }
+}
+
+// 旧代码通过 sessionData.data.find 定位会话用于批量操作，保持同名 computed 兼容
+const sessionData = computed(() => ({ data: sessionList.value }))
+const sessions = computed(() => sessionList.value)
 const counts = computed(() => statsData.value?.data?.counts || {})
 const totalCount = computed(() => statsData.value?.data?.total || 0)
 
@@ -170,9 +241,17 @@ const {
   reset: resetChunkedList
 } = useChunkedList(sessions, { chunk: 60, rootMargin: 600 })
 
-// 切换平台 / 搜索 / 标签过滤后重置渲染窗口
+// 切换平台 / 搜索 / 标签过滤后重置渲染窗口并重新拉取第一页
 watch([currentTab, searchQuery, activeTagFilter], () => {
   resetChunkedList()
+  refreshSessions()
+})
+
+// 渲染窗口消耗完且服务端还有下一页时，追加拉取（标签过滤走全量窗口，不分页）
+watch(visibleListCount, (count) => {
+  if (count >= sessions.value.length && hasMorePages.value) {
+    loadNextPage()
+  }
 })
 
 // —— 批量勾选（selectedIds / selectedSessions / isAllSelected / isIndeterminate ...）——
@@ -293,7 +372,7 @@ const {
     <div class="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-zinc-900 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 shadow-sm">
       <div class="flex items-center gap-2 w-full sm:w-auto flex-1 max-w-md">
         <UInput
-          v-model="searchQuery"
+          v-model="searchInput"
           icon="i-lucide-search"
           placeholder="搜索会话标题、路径、ID或模型..."
           size="sm"
@@ -502,6 +581,22 @@ const {
       </div>
     </template>
 
+    <!-- 加载错误提示 -->
+    <div
+      v-if="fetchError"
+      class="py-12 text-center text-sm text-red-500"
+    >
+      {{ fetchError }}
+      <UButton
+        size="xs"
+        variant="ghost"
+        class="ml-2"
+        @click="refreshSessions"
+      >
+        重试
+      </UButton>
+    </div>
+
     <!-- Batch Action Bar & Sessions Grid -->
     <template v-else>
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -524,9 +619,9 @@ const {
         />
       </div>
 
-      <!-- 分块加载哨兵：滚入视口自动追加下一批卡片 -->
+      <!-- 分块加载哨兵：滚入视口自动追加下一批卡片；本页渲染完后若服务端还有则自动拉下一页 -->
       <div
-        v-if="listRemaining > 0"
+        v-if="listRemaining > 0 || hasMorePages"
         ref="listSentinelRef"
         class="py-6 text-center text-xs text-zinc-400 flex items-center justify-center gap-2"
       >
@@ -534,7 +629,7 @@ const {
           name="i-lucide-loader-2"
           class="w-3.5 h-3.5 animate-spin"
         />
-        <span class="font-mono">已显示 {{ visibleListCount }} / {{ sessions.length }} 个会话，继续滚动自动加载</span>
+        <span class="font-mono">已显示 {{ visibleListCount }} / {{ totalCountFromApi || sessions.length }} 个会话，继续滚动自动加载</span>
       </div>
     </template>
 

@@ -5,6 +5,9 @@ export default defineEventHandler(() => {
 
   return {
     success: true,
-    data: stats
+    data: {
+      ...stats,
+      recent_syncs: cacheService.getRecentSyncRuns(20)
+    }
   }
 })

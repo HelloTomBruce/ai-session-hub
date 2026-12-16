@@ -1,12 +1,13 @@
 import { logger } from './logger'
+import { hubHome } from './db'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import type { SessionPlugin, PluginStatusInfo, TemplateJsonlConfig, TemplateSqliteConfig } from './plugin-types'
 import type { UnifiedSession, SessionMessage, CreateSessionPayload, UpdateSessionPayload, PlatformType } from './types'
 import { TemplateJsonlPlugin } from './plugins/template-jsonl-plugin'
 import { TemplateSqlitePlugin } from './plugins/template-sqlite-plugin'
+import { sanitizeSessions, sanitizeMessages } from './plugin-validate'
 
 // Builtin / Standard Plugin Packages
 import { PiPlugin } from '@session-hub/plugin-pi'
@@ -18,7 +19,7 @@ import { WorkBuddyPlugin } from '@session-hub/plugin-workbuddy'
 import { ZCodePlugin } from '@session-hub/plugin-zcode'
 import { DshPlugin } from '@session-hub/plugin-dsh'
 
-const HUB_DIR = path.join(os.homedir(), '.session-hub')
+const HUB_DIR = hubHome()
 const PLUGINS_DIR = path.join(HUB_DIR, 'plugins')
 const PLUGINS_CONFIG_PATH = path.join(HUB_DIR, 'plugins-config.json')
 
@@ -411,7 +412,7 @@ export class PluginManager {
     if (!platformFilter || platformFilter === 'all') {
       for (const plugin of this.getActivePlugins()) {
         try {
-          sessions.push(...plugin.getSessions())
+          sessions.push(...sanitizeSessions(plugin.getSessions(), plugin.manifest.id))
         } catch (e) {
           logger.error(`[PluginManager] Error loading sessions for ${plugin.manifest.id}:`, e)
         }
@@ -421,7 +422,7 @@ export class PluginManager {
       const isEnabled = this.enabledStates.get(platformFilter) !== false
       if (plugin && isEnabled && plugin.isAvailable()) {
         try {
-          sessions = plugin.getSessions()
+          sessions = sanitizeSessions(plugin.getSessions(), plugin.manifest.id)
         } catch (e) {
           logger.error(`[PluginManager] Error loading sessions for ${plugin.manifest.id}:`, e)
         }
@@ -434,18 +435,18 @@ export class PluginManager {
   getSession(platform: string, id: string): UnifiedSession | null {
     const plugin = this.plugins.get(platform)
     if (!plugin || !plugin.isAvailable()) return null
-    return plugin.getSessions().find((s: UnifiedSession) => s.id === id) || null
+    return sanitizeSessions(plugin.getSessions(), plugin.manifest.id).find((s: UnifiedSession) => s.id === id) || null
   }
 
   getMessages(platform: PlatformType, id: string): { session: UnifiedSession | null, messages: SessionMessage[] } {
     const plugin = this.plugins.get(platform)
     if (!plugin || !plugin.isAvailable()) return { session: null, messages: [] }
 
-    const all = plugin.getSessions()
+    const all = sanitizeSessions(plugin.getSessions(), plugin.manifest.id)
     const session = all.find((s: UnifiedSession) => s.id === id) || null
     if (!session) return { session: null, messages: [] }
 
-    const messages = plugin.getMessages(id, session)
+    const messages = sanitizeMessages(plugin.getMessages(id, session), plugin.manifest.id, id)
     return { session, messages }
   }
 

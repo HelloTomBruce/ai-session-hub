@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 10
+export const SCHEMA_VERSION = 11
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS sessions_cache (
   summary TEXT DEFAULT '',
   tags TEXT DEFAULT '[]',
   data_hash TEXT,
+  meta_hash TEXT,
+  content_hash TEXT,
   ai_diagnosed INTEGER DEFAULT 0,
   distilled INTEGER DEFAULT 0,
   extra TEXT DEFAULT '{}'
@@ -153,6 +155,20 @@ CREATE TABLE IF NOT EXISTS tag_defs (
   category TEXT NOT NULL DEFAULT 'manual',
   created_at INTEGER NOT NULL
 );
+
+-- 同步运行指标：每次 sync() 结束后落一行，供 insights / stats 观测
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL,
+  synced INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  errors INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0,
+  plugins_json TEXT DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_runs_started ON sync_runs(started_at);
 `.trim()
 
 // 插入/更新 FTS 索引

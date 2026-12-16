@@ -7,6 +7,7 @@ import { INSERT_FTS_SQL, DELETE_FTS_SQL } from './cache-schema'
 import { getHubDb, hubFile } from './db'
 import { searchMessages, type SearchOptions, type SearchResponse } from './cache-search'
 import { tagService } from './tag-service'
+import { sanitizeSessions, sanitizeMessages } from './plugin-validate'
 import type { SessionToolCall, UnifiedSession, SessionMessage, PlatformType } from './types'
 
 interface SessionCacheRow {
@@ -182,7 +183,7 @@ class CacheService {
   }
 
   /**
-   * 计算会话内容 Hash（用于增量比对）
+   * 计算会话内容 Hash（用于增量比对，v10 及以前的合并哈希，仅作回填兼容）
    */
   private computeHash(session: UnifiedSession): string {
     const raw = JSON.stringify({
@@ -197,6 +198,33 @@ class CacheService {
   }
 
   /**
+   * v11 拆分哈希：元信息哈希（标题/cwd/模型等）变化只更新会话行与 FTS 标题列，
+   * 不再触发消息与 FTS 索引的全量重建；内容哈希（updatedAt + messageCount）
+   * 才驱动消息级重建。
+   * 已知取舍：消息「原位编辑」但 updatedAt 与条数均不变的场景检测不到
+   * （各 CLI 追加式写日志，实际不出现该形态）；如未来出现需换内容指纹。
+   */
+  private computeMetaHash(session: UnifiedSession): string {
+    const raw = JSON.stringify({
+      title: session.title,
+      cwd: session.cwd,
+      model: session.model,
+      cost: session.cost,
+      status: session.status,
+      extra: session.extra
+    })
+    return crypto.createHash('sha256').update(raw).digest('hex')
+  }
+
+  private computeContentHash(session: UnifiedSession): string {
+    const raw = JSON.stringify({
+      updatedAt: session.updatedAt,
+      messageCount: session.messageCount
+    })
+    return crypto.createHash('sha256').update(raw).digest('hex')
+  }
+
+  /**
    * 执行全量/增量同步
    */
   sync(): { synced: number, total: number, errors: number } {
@@ -205,18 +233,23 @@ class CacheService {
       return { synced: 0, total: 0, errors: 1 }
     }
 
+    const startedAt = Date.now()
     let syncedSessions = 0
     let totalSessions = 0
     let errors = 0
 
     const plugins = pluginManager.getActivePlugins()
     const deletedSessionIds = this.getDeletedSessionIds()
+    const pluginSummary: Array<{ id: string, sessions: number, synced: number }> = []
 
     for (const plugin of plugins) {
       if (!plugin.isAvailable()) continue
+      let pluginSynced = 0
+      let pluginSessionCount = 0
 
       try {
-        const sessions = plugin.getSessions()
+        const sessions = sanitizeSessions(plugin.getSessions(), plugin.manifest.id)
+        pluginSessionCount = sessions.length
         totalSessions += sessions.length
 
         for (const session of sessions) {
@@ -225,39 +258,75 @@ class CacheService {
             continue
           }
 
-          const newHash = this.computeHash(session)
+          const metaHash = this.computeMetaHash(session)
+          const contentHash = this.computeContentHash(session)
           const row = this.db!.prepare(
-            'SELECT data_hash FROM sessions_cache WHERE id = ? AND platform = ?'
-          ).get(session.id, session.cli) as { data_hash: string | null } | undefined
+            'SELECT data_hash, meta_hash, content_hash FROM sessions_cache WHERE id = ? AND platform = ?'
+          ).get(session.id, session.cli) as { data_hash: string | null, meta_hash: string | null, content_hash: string | null } | undefined
 
-          if (row && row.data_hash === newHash) {
+          // v11 双哈希就绪后走拆分比对；老行（meta_hash 为 NULL）回退合并哈希一次性回填
+          const comparable = row && row.meta_hash !== null
+          const metaChanged = !comparable || row.meta_hash !== metaHash
+          const contentChanged = !comparable || row.content_hash !== contentHash
+
+          if (comparable && !metaChanged && !contentChanged) {
             continue
           }
 
-          const messages = plugin.getMessages(session.id, session)
-
-          this.buildSessionUpsert(session, messages, newHash)()
-
-          // Auto-tag session
-          try {
-            const msgList = messages.map((m: SessionMessage) => ({ role: m.role, content: m.content }))
-            tagService.autoTagSession(session.id, session.cli, session.title, msgList)
-          } catch {
-            // tagging is best-effort
+          if (comparable && metaChanged && !contentChanged) {
+            // 仅元信息变化：更新会话行 + FTS 标题列，零消息重建
+            try {
+              this.buildMetaOnlyUpsert(session, metaHash, contentHash)()
+              syncedSessions++
+              pluginSynced++
+            } catch (err) {
+              logger.error(`[Cache] Error in meta-only upsert for ${session.cli}:${session.id}:`, err)
+              errors++
+            }
+            continue
           }
 
-          syncedSessions++
+          try {
+            const messages = sanitizeMessages(plugin.getMessages(session.id, session), plugin.manifest.id, session.id)
+            this.buildSessionUpsert(session, messages, contentHash, metaHash)()
+
+            // Auto-tag session
+            try {
+              const msgList = messages.map((m: SessionMessage) => ({ role: m.role, content: m.content }))
+              tagService.autoTagSession(session.id, session.cli, session.title, msgList)
+            } catch {
+              // tagging is best-effort
+            }
+
+            syncedSessions++
+            pluginSynced++
+          } catch (err) {
+            logger.error(`[Cache] Error syncing session ${session.cli}:${session.id}:`, err)
+            errors++
+          }
         }
       } catch (err) {
         logger.error(`[Cache] Error syncing plugin ${plugin.manifest.id}:`, err)
         errors++
       }
+
+      pluginSummary.push({ id: plugin.manifest.id, sessions: pluginSessionCount, synced: pluginSynced })
     }
 
     // 更新同步时间
     this.db.prepare(
       'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)'
     ).run('last_sync_at', new Date().toISOString())
+
+    // 落一条同步指标（Task 7），并顺手清理过期墓碑（Task 2）
+    try {
+      this.db.prepare(
+        'INSERT INTO sync_runs (started_at, duration_ms, synced, total, errors, skipped, plugins_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(startedAt, Date.now() - startedAt, syncedSessions, totalSessions, errors, totalSessions - syncedSessions, JSON.stringify(pluginSummary))
+    } catch {
+      // 指标落库失败不影响同步结果
+    }
+    this.pruneExpiredTombstones()
 
     return { synced: syncedSessions, total: totalSessions, errors }
   }
@@ -275,8 +344,44 @@ class CacheService {
    */
   rebuildAll(): { synced: number, total: number, errors: number } {
     this.init()
-    this.db?.prepare('UPDATE sessions_cache SET data_hash = NULL').run()
+    this.db?.prepare('UPDATE sessions_cache SET data_hash = NULL, meta_hash = NULL, content_hash = NULL').run()
     return this.sync()
+  }
+
+  /**
+   * 清理过期墓碑（默认保留 30 天）。墓碑过期后若 CLI 数据仍在，
+   * 会话会在下次同步时重新出现——这是预期行为：墓碑是「防误复活」，
+   * 不是「永久删除」；永久删除需在 CLI 侧删数据文件。
+   */
+  pruneExpiredTombstones(ttlMs = 30 * 24 * 60 * 60 * 1000): number {
+    this.init()
+    if (!this.db) return 0
+    try {
+      const cutoff = Date.now() - ttlMs
+      const res = this.db.prepare('DELETE FROM deleted_sessions WHERE deleted_at < ?').run(cutoff)
+      if (res.changes > 0) {
+        logger.info(`[Cache] Pruned ${res.changes} expired tombstones`)
+      }
+      return res.changes
+    } catch (err) {
+      logger.error('[Cache] Error pruning tombstones:', err)
+      return 0
+    }
+  }
+
+  /**
+   * 最近 N 次同步指标（供 stats / insights 观测）
+   */
+  getRecentSyncRuns(limit = 20): Array<Record<string, unknown>> {
+    this.init()
+    if (!this.db) return []
+    try {
+      return this.db.prepare(
+        'SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT ?'
+      ).all(Math.min(Math.max(1, limit), 100)) as Array<Record<string, unknown>>
+    } catch {
+      return []
+    }
   }
 
   /**
@@ -321,8 +426,9 @@ class CacheService {
    * 从缓存中获取会话列表（仅返回当前已启用的插件会话）。
    * options.limit 缺省或 <=0 时不加 LIMIT（供洞察统计等内部全量聚合）；
    * HTTP 列表入口必须显式传入 limit，防止响应体随会话总量无界膨胀，上限 5000。
+   * options.offset 用于服务端分页（需配合 limit 使用）。
    */
-  getCachedSessions(platformFilter?: string, searchQuery?: string, options: { limit?: number } = {}): UnifiedSession[] {
+  getCachedSessions(platformFilter?: string, searchQuery?: string, options: { limit?: number, offset?: number } = {}): UnifiedSession[] {
     this.init()
     if (!this.db) return []
 
@@ -336,6 +442,10 @@ class CacheService {
       if (options.limit && options.limit > 0) {
         sql += ' LIMIT ?'
         params.push(Math.min(Math.trunc(options.limit), 5000))
+        if (options.offset && options.offset > 0) {
+          sql += ' OFFSET ?'
+          params.push(Math.trunc(options.offset))
+        }
       }
 
       const rows = this.db.prepare(sql).all(...params) as SessionCacheRow[]
@@ -387,10 +497,11 @@ class CacheService {
     }
 
     const { session, messages } = detail
-    const newHash = this.computeHash(session)
+    const metaHash = this.computeMetaHash(session)
+    const contentHash = this.computeContentHash(session)
 
     try {
-      this.buildSessionUpsert(session, messages, newHash)()
+      this.buildSessionUpsert(session, messages, contentHash, metaHash)()
     } catch (err) {
       logger.error('[Cache] Error in syncSingleSession:', err)
     }
@@ -399,18 +510,62 @@ class CacheService {
   }
 
   /**
+   * 仅元信息变化的轻量 upsert：更新 sessions_cache 行 + FTS 标题列，
+   * 不触碰 messages_cache / 不重建 FTS 内容索引。
+   * 用于标题、tags 等元数据变更场景，避免上千条消息的无谓重插。
+   */
+  private buildMetaOnlyUpsert(session: UnifiedSession, metaHash: string, contentHash: string): () => void {
+    const db = this.db!
+    return db.transaction(() => {
+      db.prepare(`
+        UPDATE sessions_cache SET
+          title = CASE WHEN ? != '' THEN ? ELSE title END,
+          cwd = ?,
+          model = ?,
+          cost = ?,
+          status = ?,
+          meta_hash = ?,
+          content_hash = ?,
+          extra = ?
+        WHERE id = ? AND platform = ?
+      `).run(
+        session.title, session.title,
+        session.cwd,
+        session.model || null,
+        session.cost || null,
+        session.status || null,
+        metaHash,
+        contentHash,
+        session.extra ? JSON.stringify(session.extra) : '{}',
+        session.id, session.cli
+      )
+
+      // FTS 标题列同步（标签/cwd 变化不进 FTS，保持与 updateSessionTitle 一致的处理粒度）
+      try {
+        const segmented = this.segmentText(session.title || '')
+        db.prepare(
+          'UPDATE fts_messages SET title = ? WHERE session_id = ? AND platform = ?'
+        ).run(segmented, session.id, session.cli)
+      } catch {
+        // fts entry may be missing
+      }
+    })
+  }
+
+  /**
    * 会话 upsert 共用事务体（sync 与 syncSingleSession 共用）：
    * sessions_cache 行 upsert + 旧消息/FTS 清理 + 消息与分词 FTS 重建。
    * 返回事务函数，由调用方决定执行时机；autoTag 由调用方在事务外执行。
    */
-  private buildSessionUpsert(session: UnifiedSession, messages: SessionMessage[], newHash: string): () => void {
+  private buildSessionUpsert(session: UnifiedSession, messages: SessionMessage[], contentHash: string, metaHash?: string): () => void {
     const db = this.db!
+    const legacyHash = this.computeHash(session) // v10 兼容回填
     return db.transaction(() => {
       db.prepare(`
         INSERT INTO sessions_cache
           (id, platform, category, title, cwd, model, cost, status, message_count,
-           created_at, updated_at, raw_location, data_hash, extra)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           created_at, updated_at, raw_location, data_hash, meta_hash, content_hash, extra)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           platform = excluded.platform,
           category = excluded.category,
@@ -423,6 +578,8 @@ class CacheService {
           updated_at = excluded.updated_at,
           raw_location = excluded.raw_location,
           data_hash = excluded.data_hash,
+          meta_hash = excluded.meta_hash,
+          content_hash = excluded.content_hash,
           extra = excluded.extra
       `).run(
         session.id, session.cli, session.category,
@@ -432,7 +589,8 @@ class CacheService {
         session.status || null,
         session.messageCount || 0,
         session.createdAt, session.updatedAt,
-        session.rawLocation, newHash,
+        session.rawLocation, legacyHash,
+        metaHash ?? null, contentHash,
         session.extra ? JSON.stringify(session.extra) : '{}'
       )
 
