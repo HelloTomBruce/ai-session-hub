@@ -152,7 +152,21 @@ Session Hub 采用 Iconify 图标系统（Nuxt UI 内置）。编写插件时，
 - Node.js >= 20.19.0（Nuxt 4 要求，CI 矩阵使用 Node 22）
 - pnpm >= 9.0.0
 
-### 安装与启动
+### 方式一：npm 安装（推荐给普通用户）
+
+无需克隆仓库，直接全局安装预构建包（内置多平台原生二进制，安装时自动适配当前平台）：
+
+```bash
+npm install -g session-hub
+session-hub          # 启动服务，默认 http://127.0.0.1:3877（仅本机可访问）
+```
+
+- 数据目录默认 `~/.session-hub`，可用 `HUB_HOME`（绝对路径）覆盖
+- 监听地址与端口用 `HOST` / `PORT` 覆盖；跨出本机必须配 `HUB_TOKEN`（见「本地访问与安全边界」）
+- 伴随 CLI：`hub gotcha [关键词]` / `hub recall` / `hub search` / `hub harvest` / `hub status`
+- 环境变量样例见包内 `.env.example`
+
+### 方式二：从源码运行（面向开发者）
 
 1. **克隆项目并安装依赖**
    ```bash
@@ -280,3 +294,21 @@ cp -r skills/session-hub ~/.pi/agent/skills/
 ## 📄 License
 
 MIT License © 2026 Session Hub Contributors.
+
+---
+
+## 📦 发布 npm 包（维护者）
+
+版本号以仓库根 `package.json` 的 `version` 为唯一事实源，发布前先递增（遵循 SemVer）：
+
+```bash
+pnpm build                             # 1. 产出 .output（含构建期权威外部化清单）
+node scripts/build-npm-package.mjs     # 2. 装配受控发布目录 dist-npm/
+                                       #    （dependencies 精确锁定构建时版本；
+                                       #     平台原生二进制由用户端 optionalDependencies 解析）
+npm pack dist-npm                      # 3. 校验打包清单与体积
+npm publish dist-npm                   # 4. 发布（需 npm 账号与 2FA）
+```
+
+注意：`dist-npm` 装配时会剔除 `.output/server/node_modules`（构建机的平台二进制不随包分发），
+发布后如需本地 `pnpm start`，重新执行 `pnpm build` 即可。
