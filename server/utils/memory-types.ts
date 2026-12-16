@@ -133,3 +133,18 @@ export interface GraphVisualizationData {
     type: string
   }>
 }
+
+/** Grafeo 原始记忆节点行（Cypher RETURN m 的列形状） */
+export interface RawMemoryNode {
+  id: string
+  title?: string
+  type?: string
+  summary?: string
+  content?: string
+  confidence?: number
+  tagsJson?: string
+  sourceMetaJson?: string
+  status?: string
+  createdAt?: number
+  updatedAt?: number
+}

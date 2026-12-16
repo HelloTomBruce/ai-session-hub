@@ -3,6 +3,7 @@
  * P1 起去重与演进链统一收敛到 memoryService.saveMemoryWithDedup（全路径共享）。
  */
 import { memoryService } from './memory-service'
+import type { MemoryDedupAction } from './memory-service'
 import { extractKnowledgeFromEvaluation } from './knowledge-extractor'
 import type { MemoryGraphItem, MemoryNodeData, ProjectEntity } from './memory-types'
 import type { UnifiedSession, SessionMessage } from './types'
@@ -17,7 +18,7 @@ export interface HarvestInput {
 export interface HarvestResult {
   status: 'extracted' | 'candidate'
   item?: MemoryGraphItem
-  dedup?: 'created' | 'updated-session' | 'updated-title' | 'superseded'
+  dedup?: MemoryDedupAction
   reason?: string
 }
 

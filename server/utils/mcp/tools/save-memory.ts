@@ -7,7 +7,7 @@ import type { McpToolDefinition } from '../tool-types'
 
 export const SaveMemoryTool: McpToolDefinition = {
   name: 'save_memory',
-  description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到 Grafeo 记忆图谱中（解耦会话存续，永久保留）。走统一去重管线：同源会话/同标题高相似度原地更新，内容演进自动建 SUPERSEDES 链',
+  description: '将当前对话中提炼的高价值架构决策、排坑避坑指南或最佳实践主动沉淀到 Grafeo 记忆图谱中（解耦会话存续，永久保留）。走统一去重管线：同源会话/同标题高相似度原地更新，summary/content 高相似的换标题重复会被拦截（返回既有记忆，dedup=semantic-duplicate），内容演进自动建 SUPERSEDES 链；确需替代既有记忆时显式传 supersededIds',
   inputSchema: {
     type: 'object',
     properties: {
@@ -73,6 +73,14 @@ export const SaveMemoryTool: McpToolDefinition = {
         type: 'array',
         items: { type: 'string' },
         description: '被本记忆演进替代的旧记忆 id 数组（建立 SUPERSEDES 链，旧节点自动退出召回）'
+      },
+      sourceMeta: {
+        type: 'object',
+        properties: {
+          platform: { type: 'string', description: '来源平台（如 dsh / claude / codex / pi），用于跨源溯源' },
+          sessionId: { type: 'string', description: '来源会话 id——提供后可回查证据会话，且同源会话重复保存会走原地更新' }
+        },
+        description: '溯源信息：强烈建议提供来源会话，便于审计回查（缺失时记忆无法追溯证据）'
       }
     },
     required: ['title', 'content']
@@ -87,6 +95,8 @@ export const SaveMemoryTool: McpToolDefinition = {
     const techConcepts = (args.techConcepts as TechConceptEntity[]) || []
     const problems = (args.problems as ProblemEntity[]) || []
     const supersededIds = (args.supersededIds as string[]) || []
+    // 溯源信息（可选）：platform/sessionId 进入 sourceMetaJson，同源会话去重依赖它
+    const sourceMeta = (args.sourceMeta as { platform?: string, sessionId?: string } | undefined) || undefined
 
     // 密钥守卫：记忆入库后会被召回回传给其他 Agent，疑似凭据一律拒绝
     const finding = findSecretIn([title, summary, content])
@@ -115,8 +125,11 @@ export const SaveMemoryTool: McpToolDefinition = {
       projects,
       techConcepts,
       problems,
-      supersededIds
-    })
+      supersededIds,
+      sourceMeta
+    }, sourceMeta?.sessionId
+      ? { sessionId: sourceMeta.sessionId, platform: sourceMeta.platform || '' }
+      : undefined)
 
     mcpLogger.addLog({
       type: 'tool',

@@ -1,6 +1,7 @@
 import { logger } from './logger'
 import { grafeoService } from './grafeo-service'
-import { normalizeTitleForDedup, contentSimilarity } from './harvest-dedup'
+import { normalizeTitleForDedup, contentSimilarity, memorySimilarity, canonicalMemoryType } from './harvest-dedup'
+import { getGraphVisualizationData } from './memory-graph'
 import { recallStats } from './recall-stats'
 import type {
   MemoryGraphItem,
@@ -11,7 +12,8 @@ import type {
   ProjectEntity,
   TechConceptEntity,
   ProblemEntity,
-  PatternSnippetEntity
+  PatternSnippetEntity,
+  RawMemoryNode
 } from './memory-types'
 
 /** 同键写入互斥（内存级）：防止并发 saveMemoryWithDedup 双双 miss 产生重复节点 */
@@ -50,20 +52,6 @@ export async function withMemoryWriteLock<T>(key: string, fn: () => Promise<T>):
 }
 
 /** Grafeo 返回的 Memory 节点原始属性（tags/sourceMeta 以 JSON 字符串存储） */
-interface RawMemoryNode {
-  id: string
-  title?: string
-  type?: string
-  summary?: string
-  content?: string
-  confidence?: number
-  tagsJson?: string
-  sourceMetaJson?: string
-  status?: string
-  createdAt?: number
-  updatedAt?: number
-}
-
 type MemoryRow = [
   RawMemoryNode | null,
   ProjectEntity | null,
@@ -73,19 +61,13 @@ type MemoryRow = [
   (RawMemoryNode | null)?
 ]
 
-type GraphRow = [
-  RawMemoryNode | null,
-  ProjectEntity | null,
-  TechConceptEntity | null,
-  ProblemEntity | null,
-  RawMemoryNode | null,
-  ...unknown[]
-]
-
 type PairRow = [string | undefined, string | undefined]
 
 /** 统一去重写入的动作语义 */
-export type MemoryDedupAction = 'created' | 'updated-session' | 'updated-title' | 'superseded'
+export type MemoryDedupAction = 'created' | 'updated-session' | 'updated-title' | 'superseded' | 'semantic-duplicate'
+
+/** 语义去重阈值：summary/content 相似度达到该值的「换标题重复」不再静默新建 */
+export const SEMANTIC_DUP_SIMILARITY = 0.9
 
 export interface SaveWithDedupResult {
   item: MemoryGraphItem
@@ -101,7 +83,9 @@ class MemoryService {
    * 2. 同类型同规范化标题命中：
    *    - 内容相似度 ≥ 0.8 → 原地更新（updated-title）
    *    - 内容演进 → 新建 + SUPERSEDES 边（superseded）
-   * 3. 无命中 → 新建（created）
+   * 3. 语义兜底：同类型候选 summary/content 相似度 ≥ 0.9 的「换标题重复」
+   *    → 不新建，返回既有记忆（semantic-duplicate）；调用方显式传 supersededIds 时放行走演进
+   * 4. 无命中 → 新建（created）
    */
   async saveMemoryWithDedup(
     item: Partial<MemoryGraphItem> & { title: string, content: string },
@@ -116,7 +100,7 @@ class MemoryService {
       }
     }
     const normTitle = normalizeTitleForDedup(item.title)
-    const type = item.type || 'BestPractice'
+    const type = canonicalMemoryType(item.type || 'BestPractice')
     // 同键串行化：带会话键的写入（评估沉淀/手工捕获主路径）按会话键互斥；
     // 无会话键的手工资产退化按 类型+标题 键互斥
     const lockKey = sessionKey?.sessionId
@@ -158,8 +142,72 @@ class MemoryService {
       return { item: saved, dedup: 'superseded' }
     }
 
+    // 3. 语义兜底：同类型候选中拦截「换标题的重复」（标题去重的漏网场景）。
+    //    命中时不静默新建，返回既有记忆作为唯一事实源；调用方确需演进时，
+    //    显式传 supersededIds 走演进链（此 bypass 在上方 title 路径同样生效）。
+    if (!item.supersededIds?.length) {
+      const bySemantic = await this.findSemanticDuplicate(type, item)
+      if (bySemantic) {
+        return { item: bySemantic, dedup: 'semantic-duplicate' }
+      }
+    }
+
     const saved = await this.saveMemory(item)
-    return { item: saved, dedup: 'created' }
+    // 显式 supersededIds 的演进写入：节点虽为新建，动作标签应如实反映演进语义
+    return { item: saved, dedup: item.supersededIds?.length ? 'superseded' : 'created' }
+  }
+
+  /**
+   * 定向查询：同类型候选中的「换标题重复」——summary/content 相似度 ≥ 阈值即视为重复。
+   * 候选上限 200（单列 RETURN 的 LIMIT 作用在 distinct 记忆上）。
+   */
+  private async findSemanticDuplicate(
+    type: string,
+    item: Partial<MemoryGraphItem> & { title: string, content: string }
+  ): Promise<MemoryGraphItem | null> {
+    try {
+      // 最新候选优先：超出 200 窗口时优先覆盖最近写入的记忆。
+      // 注意：Grafeo 的 ORDER BY 会把行退化为排序键列（RETURN m 的节点列丢失，
+      // 实测 row 变为 [sortKey]），因此先取 id 序列，再按 IN $ids 二次取回完整节点。
+      const idRes = await grafeoService.execute(
+        `MATCH (m:Memory {type: $type}) RETURN m.id ORDER BY m.updatedAt DESC LIMIT 200`,
+        { type }
+      )
+      // SAFETY: RETURN 单列标量 m.id，Grafeo 行即 [id]。
+      const idRows = (idRes.rows() || []) as unknown as Array<[string | null]>
+      const ids = idRows.map(([id]) => id).filter((id): id is string => !!id)
+      if (ids.length === 0) return null
+      const res = await grafeoService.execute(
+        `MATCH (m:Memory) WHERE m.id IN $ids RETURN m`,
+        { ids }
+      )
+      // SAFETY: RETURN 单列 m，Grafeo 行即 [m]。
+      const rows = (res.rows() || []) as unknown as Array<[RawMemoryNode | null]>
+      const incoming = {
+        title: item.title,
+        summary: item.summary || '',
+        content: item.content
+      }
+      let best: MemoryGraphItem | null = null
+      let bestScore = 0
+      for (const [m] of rows) {
+        if (!m?.id) continue
+        const candidate = this.formatMemoryNode(m)
+        const score = memorySimilarity(incoming, {
+          title: candidate.title,
+          summary: candidate.summary || '',
+          content: candidate.content
+        })
+        if (score > bestScore) {
+          bestScore = score
+          best = candidate
+        }
+      }
+      return bestScore >= SEMANTIC_DUP_SIMILARITY ? best : null
+    } catch (err) {
+      logger.error('[MemoryService] Error in findSemanticDuplicate:', err)
+      return null
+    }
   }
 
   /**
@@ -224,7 +272,7 @@ class MemoryService {
     const db = grafeoService.getDb()
     const now = Date.now()
     const id = item.id || `mem_${now}_${Math.random().toString(36).slice(2, 7)}`
-    const type = item.type || 'BestPractice'
+    const type = canonicalMemoryType(item.type || 'BestPractice')
     // 标题规范化存储（trim + 折叠连续空白）：保证 Cypher 层 lower() 粗筛与
     // JS 层 normalizeTitleForDedup 精校一致，空白变体标题不再漏判
     const title = item.title.trim().replace(/\s+/g, ' ')
@@ -621,168 +669,11 @@ class MemoryService {
 
   /**
    * 获取用于前端可视化拓扑图谱的数据 (Nodes & Edges)
+   * 实现已拆分至 memory-graph.ts（两阶段取数，修复行级 LIMIT 截断，详见该文件）；
+   * 此处保留委托以维持 MemoryService 公共 API 与既有调用方/测试不变。
    */
   async getGraphData(options: { type?: string, project?: string, limit?: number } = {}): Promise<GraphVisualizationData> {
-    await grafeoService.init()
-    try {
-      const whereClauses: string[] = []
-      const params: Record<string, unknown> = {}
-
-      if (options.type && options.type !== 'all') {
-        whereClauses.push('m.type = $type')
-        params.type = options.type
-      }
-
-      if (options.project && options.project !== 'all') {
-        // 依赖 OPTIONAL MATCH 出的 p：没有关联该项目的 Memory 行在此被过滤
-        whereClauses.push('p.name = $project')
-        params.project = options.project
-      }
-
-      const filterStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''
-      // LIMIT 不支持参数化，此处先收敛为安全整数（截断小数 + 钳位）再内联
-      const limit = Math.trunc(Math.min(Math.max(Number(options.limit) || 200, 1), 500))
-
-      const res = await grafeoService.execute(`
-        MATCH (m:Memory)
-        OPTIONAL MATCH (m)-[r1:APPLIES_TO]->(p:Project)
-        OPTIONAL MATCH (m)-[r2:RELATES_TO]->(t:TechConcept)
-        OPTIONAL MATCH (m)-[r3:SOLVES]->(pb:Problem)
-        OPTIONAL MATCH (m)-[r4:SUPERSEDES]->(old:Memory)
-        ${filterStr}
-        RETURN m, p, t, pb, old, r1, r2, r3, r4
-        LIMIT ${limit}
-      `, params)
-
-      // SAFETY: Grafeo 返回的行结构为 [m, p, t, pb, m2, ...]，与 GraphRow 元组一致；列缺省时为 null。
-      const rows = (res.rows() || []) as unknown as GraphRow[]
-      const nodesMap = new Map<string, GraphVisualizationData['nodes'][0]>()
-      const edgesMap = new Map<string, GraphVisualizationData['edges'][0]>()
-
-      // 颜色与分类映射
-      const typeColors: Record<string, string> = {
-        ADR: '#3b82f6', // blue
-        Gotcha: '#ef4444', // red
-        BestPractice: '#10b981', // green
-        Pattern: '#8b5cf6', // purple
-        Workflow: '#f59e0b', // amber
-        Config: '#06b6d4', // cyan
-        Security: '#e11d48', // rose
-        Performance: '#ec4899', // pink
-        ApiSpec: '#6366f1' // indigo
-      }
-
-      for (const row of rows) {
-        const [m, p, t, pb, old] = row
-        if (!m || !m.id) continue
-
-        // Memory 节点
-        if (!nodesMap.has(m.id)) {
-          const color = typeColors[m.type || ''] || '#64748b'
-          nodesMap.set(m.id, {
-            id: m.id,
-            label: 'Memory',
-            name: m.title || m.id,
-            type: m.type,
-            color,
-            data: {
-              type: m.type,
-              summary: m.summary,
-              confidence: m.confidence,
-              updatedAt: m.updatedAt
-            }
-          })
-        }
-
-        // Project 节点
-        if (p && p.name) {
-          const pId = `proj_${p.name}`
-          if (!nodesMap.has(pId)) {
-            nodesMap.set(pId, {
-              id: pId,
-              label: 'Project',
-              name: p.name,
-              color: '#0284c7',
-              data: { cwd: p.cwd }
-            })
-          }
-          const edgeId = `${m.id}->${pId}`
-          edgesMap.set(edgeId, {
-            id: edgeId,
-            source: m.id,
-            target: pId,
-            label: 'APPLIES_TO',
-            type: 'APPLIES_TO'
-          })
-        }
-
-        // TechConcept 节点
-        if (t && t.name) {
-          const tId = `tech_${t.name}`
-          if (!nodesMap.has(tId)) {
-            nodesMap.set(tId, {
-              id: tId,
-              label: 'TechConcept',
-              name: t.name,
-              color: '#10b981',
-              data: { category: t.category }
-            })
-          }
-          const edgeId = `${m.id}->${tId}`
-          edgesMap.set(edgeId, {
-            id: edgeId,
-            source: m.id,
-            target: tId,
-            label: 'RELATES_TO',
-            type: 'RELATES_TO'
-          })
-        }
-
-        // Problem 节点
-        if (pb && pb.title) {
-          const pbId = `prob_${pb.title.slice(0, 30)}`
-          if (!nodesMap.has(pbId)) {
-            nodesMap.set(pbId, {
-              id: pbId,
-              label: 'Problem',
-              name: pb.title,
-              color: '#f43f5e',
-              data: { symptom: pb.symptom, errorCode: pb.errorCode }
-            })
-          }
-          const edgeId = `${m.id}->${pbId}`
-          edgesMap.set(edgeId, {
-            id: edgeId,
-            source: m.id,
-            target: pbId,
-            label: 'SOLVES',
-            type: 'SOLVES'
-          })
-        }
-
-        // Supersedes 关系
-        if (old && old.id) {
-          const edgeId = `${m.id}-SUPERSEDES->${old.id}`
-          edgesMap.set(edgeId, {
-            id: edgeId,
-            source: m.id,
-            target: old.id,
-            label: 'SUPERSEDES',
-            type: 'SUPERSEDES'
-          })
-        }
-      }
-
-      const nodes = Array.from(nodesMap.values())
-      const nodeIds = new Set(nodes.map(n => n.id))
-      // 丢弃端点不在当前结果集内的边（SUPERSEDES 目标可能已被过滤或截断）
-      const edges = Array.from(edgesMap.values()).filter(e => nodeIds.has(e.source) && nodeIds.has(e.target))
-
-      return { nodes, edges }
-    } catch (err) {
-      logger.error('[MemoryService] Error getting graph data:', err)
-      return { nodes: [], edges: [] }
-    }
+    return getGraphVisualizationData(options)
   }
 
   /**
