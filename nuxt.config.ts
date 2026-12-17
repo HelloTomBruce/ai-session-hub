@@ -18,6 +18,12 @@ export default defineNuxtConfig({
     '@nuxt/ui'
   ],
 
+  // 全量客户端渲染：本地单机工具无 SEO 需求，且 SSR 阶段的进程内 useFetch
+  // 没有对端 socket 地址，会被 auth 中间件判为「未知对端」返回 401
+  // （表现为生产模式下记忆图谱等页面数据为空，评审发现的启动地雷）。
+  // 若未来重新启用 SSR，必须先解决 02.auth.ts 对进程内调用的放行策略。
+  ssr: false,
+
   devtools: {
     enabled: true
   },
@@ -28,13 +34,6 @@ export default defineNuxtConfig({
     public: {
       appVersion: pkg.version as string
     }
-  },
-
-  routeRules: {
-    // 列表与详情均为大数据量动态页：关闭 SSR 避免服务端全量渲染长会话
-    // （实测 2279 条消息 SSR 渲染 8MB+ HTML、TTFB 7s+），改为客户端渲染 + 分块挂载
-    '/': { ssr: false },
-    '/sessions/**': { ssr: false }
   },
 
   devServer: {
