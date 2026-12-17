@@ -1,12 +1,15 @@
 import { getHubDb } from './db'
 import { logger } from './logger'
+import { getEmbeddingSettings } from './embedding-config'
 
 /**
- * 记忆向量基建（TASK-009 召回重构）。
+ * 记忆向量基建（TASK-009 召回重构；TASK-017 接入持久化设置）。
  *
  * 设计：
  * - Provider 三态：off（默认，词面信号兜底）/ ollama（本地，符合数据不出本机）/
  *   openai（OpenAI 兼容 /embeddings 端点，如 DeepSeek/硅基流动/自建网关）
+ * - 配置源：embedding-provider.json（UI 可配）优先，HUB_EMBEDDING* 环境变量兜底；
+ *   详见 embedding-config.ts
  * - 向量存 SQLite memory_embeddings 表（WAL 多读不冲突，与记忆主存同库）；
  *   JSON 序列化 BLOB，dim 记录维度便于换模型后失效重嵌
  * - 任何失败（未配置/网络/解析）一律返回 null，由词面信号兜底，绝不让保存/召回失败
@@ -22,16 +25,12 @@ interface EmbeddingConfig {
 }
 
 function readConfig(): EmbeddingConfig {
-  const raw = (process.env.HUB_EMBEDDING || 'off').trim().toLowerCase()
-  const provider: EmbeddingProvider = raw === 'ollama' || raw === 'openai' ? raw : 'off'
-  if (provider === 'off') return { provider, url: '', model: '', apiKey: undefined }
-  const url = process.env.HUB_EMBEDDING_URL?.trim()
-    || (provider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com/v1')
+  const s = getEmbeddingSettings()
   return {
-    provider,
-    url: url.replace(/\/$/, ''),
-    model: process.env.HUB_EMBEDDING_MODEL?.trim() || 'bge-m3',
-    apiKey: process.env.HUB_EMBEDDING_API_KEY?.trim() || undefined
+    provider: s.provider,
+    url: s.url,
+    model: s.model,
+    apiKey: s.apiKey || undefined
   }
 }
 
@@ -44,6 +43,40 @@ const MAX_EMBED_CHARS = 4000
 /** 单次 embedding 请求超时；端点挂起时快速失败，避免阻塞保存/召回 */
 const EMBED_TIMEOUT_MS = 10_000
 
+/**
+ * 按给定配置发起一次向量化请求（网络与解析失败直接抛错，不吞）。
+ * embedText（保存/召回主链路）负责捕获降级；连通性测试端点负责把错误回显给 UI。
+ */
+async function requestEmbedding(cfg: EmbeddingConfig, input: string): Promise<{ model: string, vec: number[] }> {
+  if (cfg.provider === 'ollama') {
+    const res = await fetch(`${cfg.url}/api/embeddings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: cfg.model, prompt: input }),
+      signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = await res.json() as { embedding?: number[] }
+    if (!Array.isArray(data.embedding) || data.embedding.length === 0) throw new Error('端点返回了空向量')
+    return { model: cfg.model, vec: data.embedding }
+  }
+  // openai 兼容 /embeddings
+  const res = await fetch(`${cfg.url}/embeddings`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {})
+    },
+    body: JSON.stringify({ model: cfg.model, input }),
+    signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const data = await res.json() as { data?: Array<{ embedding?: number[] }> }
+  const vec = data.data?.[0]?.embedding
+  if (!Array.isArray(vec) || vec.length === 0) throw new Error('端点返回了空向量')
+  return { model: cfg.model, vec }
+}
+
 /** 单文本向量化；provider=off / 失败 / 无有效内容时返回 null（调用方词面兜底） */
 export async function embedText(text: string): Promise<{ model: string, vec: number[] } | null> {
   const cfg = readConfig()
@@ -51,37 +84,26 @@ export async function embedText(text: string): Promise<{ model: string, vec: num
   const input = (text || '').slice(0, MAX_EMBED_CHARS)
   if (!input.trim()) return null
   try {
-    if (cfg.provider === 'ollama') {
-      const res = await fetch(`${cfg.url}/api/embeddings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: cfg.model, prompt: input }),
-        signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json() as { embedding?: number[] }
-      if (!Array.isArray(data.embedding) || data.embedding.length === 0) return null
-      return { model: cfg.model, vec: data.embedding }
-    }
-    // openai 兼容 /embeddings
-    const res = await fetch(`${cfg.url}/embeddings`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {})
-      },
-      body: JSON.stringify({ model: cfg.model, input }),
-      signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
-    })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = await res.json() as { data?: Array<{ embedding?: number[] }> }
-    const vec = data.data?.[0]?.embedding
-    if (!Array.isArray(vec) || vec.length === 0) return null
-    return { model: cfg.model, vec }
+    return await requestEmbedding(cfg, input)
   } catch (err) {
     logger.warn('[Embedding] embedText failed:', err instanceof Error ? err.message : String(err))
     return null
   }
+}
+
+/**
+ * 连通性自检（供 POST /api/settings/embedding/test 使用）：
+ * 允许传入「表单当前值」构造的配置（未保存也可先测再存），失败抛错带原因。
+ */
+export async function testEmbeddingConnection(
+  cfg: EmbeddingConfig,
+  text = '记忆召回连通性测试'
+): Promise<{ model: string, dim: number, latencyMs: number }> {
+  if (cfg.provider === 'off') throw new Error('provider 为 off，请先选择 ollama 或 openai')
+  const input = (text || '记忆召回连通性测试').slice(0, MAX_EMBED_CHARS)
+  const started = Date.now()
+  const { model, vec } = await requestEmbedding(cfg, input)
+  return { model, dim: vec.length, latencyMs: Date.now() - started }
 }
 
 /** 回写/插入记忆向量（saveMemory 尽力调用；失败静默，词面信号兜底） */
