@@ -1,5 +1,8 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 
+// 版本唯一事实源：根 package.json 的 version（导航栏徽章与 npm 发布共用）
+import pkg from './package.json'
+
 // 监听地址：默认只绑定回环，绝不默认对局域网开放。
 // 本服务背后是 263MB+ 的全量 AI 会话库（可能含私钥、公司代码），
 // 「监听通配地址 + 零鉴权」= 同一局域网任何设备都能直接拉走。
@@ -20,6 +23,12 @@ export default defineNuxtConfig({
   },
 
   css: ['~/assets/css/main.css'],
+
+  runtimeConfig: {
+    public: {
+      appVersion: pkg.version as string
+    }
+  },
 
   routeRules: {
     // 列表与详情均为大数据量动态页：关闭 SSR 避免服务端全量渲染长会话

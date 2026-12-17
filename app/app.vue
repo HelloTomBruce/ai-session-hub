@@ -1,4 +1,7 @@
 <script setup lang="ts">
+const config = useRuntimeConfig()
+const appVersion = config.public.appVersion as string
+
 const isMcpModalOpen = ref(false)
 const isLlmModalOpen = ref(false)
 const isPluginModalOpen = ref(false)
@@ -48,7 +51,7 @@ useHead({
               </div>
               <div class="flex items-center gap-2">
                 <span class="font-bold text-sm tracking-tight text-zinc-900 dark:text-zinc-100">AI Session Hub</span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">v1.1</span>
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">v{{ appVersion }}</span>
               </div>
             </NuxtLink>
 
