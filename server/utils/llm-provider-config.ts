@@ -114,13 +114,21 @@ export function saveLLMProviderSettings(settings: Partial<LLMProviderSettings>):
   // 空字符串的 apiKey 视为「不修改」，避免前端留空保存把已有 key 抹掉
   const patch: Partial<LLMProviderSettings> = { ...settings }
   if (patch.apiKey !== undefined && String(patch.apiKey).trim() === '') delete patch.apiKey
+  // 剔除 undefined 值的键：undefined 参与展开会把已存值覆盖成 undefined
+  // （表现为「留空保存静默清掉 apiKey」，与 embedding-config 同源的潜伏 bug，评审 C2 用例暴露）
+  const definedPatch = Object.fromEntries(
+    Object.entries(patch).filter(([, v]) => v !== undefined)
+  ) as Partial<LLMProviderSettings>
 
-  const updated = normalizeSettings({ ...current, ...patch })
+  const updated = normalizeSettings({ ...current, ...definedPatch })
 
   try {
     const dir = hubHome()
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, CONFIG_FILE), JSON.stringify(updated, null, 2), 'utf-8')
+    const filePath = path.join(dir, CONFIG_FILE)
+    fs.writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf-8')
+    // 含明文 apiKey，收敛文件权限到属主可读写（评审 N4）
+    fs.chmodSync(filePath, 0o600)
   } catch (err) {
     logger.error('[LLM Provider] Failed to save settings:', err)
   }

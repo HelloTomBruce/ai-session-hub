@@ -15,7 +15,12 @@ export default defineEventHandler(() => {
   return {
     success: true,
     data: {
-      ...settings,
+      // 评审 F1：apiKey 只回掩码不回原文（与 embedding.get 对齐）；留空保存=不修改，前端无需原文
+      providerType: settings.providerType,
+      enabled: settings.enabled,
+      baseUrl: settings.baseUrl,
+      model: settings.model,
+      temperature: settings.temperature,
       apiKeyMasked: maskedKey,
       hasKey: Boolean(settings.apiKey)
     },
