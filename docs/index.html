@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Session Hub — 本地优先的多源 AI 编码会话记忆中枢</title>
+<meta name="description" content="聚合多个 AI 编码工具的会话到本机 SQLite，提供 FTS5 全文检索、记忆图谱沉淀，并通过 MCP 把跨工具上下文回供给 Agent。数据不出本机。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-size='17' font-weight='700' fill='%23fff' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
+<style>
+  /* ============ 设计令牌：与项目 app/app.config.ts（primary/neutral = zinc）及 app.vue 对齐 ============ */
+  :root {
+    --font-sans: 'Public Sans Variable', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* 浅色模式：bg-neutral-50 / 卡片白 / zinc-200 边 / zinc-900 主文字 */
+    --bg: #fafafa;            /* neutral-50 */
+    --bg-header: rgba(255, 255, 255, 0.9);
+    --card: #ffffff;
+    --card-hover: #f4f4f5;    /* zinc-100 */
+    --border: #e4e4e7;        /* zinc-200 */
+    --border-strong: #d4d4d8; /* zinc-300 */
+    --text: #18181b;          /* zinc-900 */
+    --text-mid: #52525b;      /* zinc-600 */
+    --text-dim: #a1a1aa;      /* zinc-400 */
+    --pill-bg: #f4f4f5;       /* zinc-100 */
+    --pill-text: #71717a;     /* zinc-500 */
+    --code-bg: #f4f4f5;
+    --code-head-bg: #fafafa;
+    --btn-bg: #18181b;        /* zinc-900，主按钮反色 */
+    --btn-text: #ffffff;
+    --btn-hover: #27272a;     /* zinc-800 */
+    --btn-ghost-hover: #f4f4f5;
+    --status: #10b981;        /* emerald-500，仅状态点 */
+    --selection-bg: #18181b;
+    --selection-text: #ffffff;
+    --shadow-card: 0 1px 2px rgba(0,0,0,0.05);
+    --shadow-pop: 0 10px 30px rgba(0,0,0,0.10);
+    /* 背景层次 */
+    --grid-dot: #dcdce1;
+    --glow-top: rgba(24, 24, 27, 0.045);
+    --glow-side: rgba(24, 24, 27, 0.03);
+    --glow-accent: rgba(16, 185, 129, 0.06);
+    --flow-shimmer: rgba(24, 24, 27, 0.04);
+    /* 氛围层：极光色块 / 噪点 / 区块交替色调 */
+    --aurora-1: rgba(16, 185, 129, 0.10);
+    --aurora-2: rgba(139, 92, 246, 0.07);
+    --aurora-3: rgba(56, 189, 248, 0.08);
+    --noise-opacity: 0.03;
+    --sec-tint: rgba(24, 24, 27, 0.02);
+    --divider-a: transparent;
+    --divider-b: var(--border-strong);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      /* 深色模式：bg-zinc-950 / 卡片 zinc-900 / zinc-800 边 / zinc-100 主文字 */
+      --bg: #09090b;          /* zinc-950 */
+      --bg-header: rgba(24, 24, 27, 0.9);
+      --card: #18181b;        /* zinc-900 */
+      --card-hover: #1f1f23;
+      --border: #27272a;      /* zinc-800 */
+      --border-strong: #3f3f46; /* zinc-700 */
+      --text: #f4f4f5;        /* zinc-100 */
+      --text-mid: #a1a1aa;    /* zinc-400 */
+      --text-dim: #71717a;    /* zinc-500 */
+      --pill-bg: #27272a;     /* zinc-800 */
+      --pill-text: #a1a1aa;
+      --code-bg: #111113;
+      --code-head-bg: #18181b;
+      --btn-bg: #f4f4f5;      /* zinc-100，主按钮反色 */
+      --btn-text: #18181b;
+      --btn-hover: #e4e4e7;
+      --btn-ghost-hover: #27272a;
+      --status: #34d399;      /* emerald-400 */
+      --selection-bg: #f4f4f5;
+      --selection-text: #18181b;
+      --shadow-card: none;
+      --shadow-pop: 0 10px 30px rgba(0,0,0,0.5);
+      --grid-dot: #1e1e22;
+      --glow-top: rgba(244, 244, 245, 0.05);
+      --glow-side: rgba(52, 211, 153, 0.05);
+      --glow-accent: rgba(52, 211, 153, 0.09);
+      --flow-shimmer: rgba(244, 244, 245, 0.05);
+      --aurora-1: rgba(16, 185, 129, 0.14);
+      --aurora-2: rgba(139, 92, 246, 0.10);
+      --aurora-3: rgba(56, 189, 248, 0.08);
+      --noise-opacity: 0.045;
+      --sec-tint: rgba(244, 244, 245, 0.02);
+      --divider-a: transparent;
+      --divider-b: var(--border-strong);
+    }
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; color-scheme: light dark; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+
+  /* ---------- 背景层次：点阵网格（顶部渐隐）+ 双侧柔光 ---------- */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: radial-gradient(circle at 1px 1px, var(--grid-dot) 1px, transparent 0);
+    background-size: 26px 26px;
+    -webkit-mask-image: radial-gradient(ellipse 85% 55% at 50% 0%, black 0%, transparent 72%);
+    mask-image: radial-gradient(ellipse 85% 55% at 50% 0%, black 0%, transparent 72%);
+  }
+  body::after {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 55% 38% at 50% -6%, var(--glow-top), transparent 70%),
+      radial-gradient(ellipse 30% 45% at -5% 30%, var(--glow-side), transparent 70%),
+      radial-gradient(ellipse 30% 45% at 105% 55%, var(--glow-side), transparent 70%),
+      radial-gradient(ellipse 22% 30% at 85% 8%, var(--glow-accent), transparent 70%);
+  }
+  header, section, footer { position: relative; z-index: 1; }
+  @media (max-width: 640px) { body::after { background: radial-gradient(ellipse 70% 40% at 50% -6%, var(--glow-top), transparent 70%); } }
+
+  /* ---------- 极光色块层：缓慢漂移的柔焦光斑 ---------- */
+  .bg-deco {
+    position: fixed; inset: 0; z-index: 0;
+    pointer-events: none; overflow: hidden;
+  }
+  .bg-deco .blob {
+    position: absolute; border-radius: 50%;
+    filter: blur(90px);
+    will-change: transform;
+  }
+  .bg-deco .b1 {
+    width: 520px; height: 520px; top: -140px; left: 6%;
+    background: var(--aurora-1);
+    animation: drift-a 22s ease-in-out infinite alternate;
+  }
+  .bg-deco .b2 {
+    width: 460px; height: 460px; top: 6%; right: -120px;
+    background: var(--aurora-2);
+    animation: drift-b 26s ease-in-out infinite alternate;
+  }
+  .bg-deco .b3 {
+    width: 420px; height: 420px; top: 46%; left: -140px;
+    background: var(--aurora-3);
+    animation: drift-c 19s ease-in-out infinite alternate;
+  }
+  @keyframes drift-a { from { transform: translate(0, 0) scale(1); } to { transform: translate(90px, 60px) scale(1.18); } }
+  @keyframes drift-b { from { transform: translate(0, 0) scale(1.1); } to { transform: translate(-70px, 90px) scale(0.92); } }
+  @keyframes drift-c { from { transform: translate(0, 0) scale(0.95); } to { transform: translate(110px, -60px) scale(1.15); } }
+  @media (max-width: 640px) {
+    .bg-deco .blob { filter: blur(60px); }
+    .bg-deco .b1 { width: 340px; height: 340px; left: -80px; }
+    .bg-deco .b2 { width: 300px; height: 300px; right: -110px; }
+    .bg-deco .b3 { display: none; }
+  }
+
+  /* ---------- 噪点纹理：消除大面积渐变的"塑料感" ---------- */
+  .bg-noise {
+    position: fixed; inset: 0; z-index: 0;
+    pointer-events: none;
+    opacity: var(--noise-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- 区块分隔：渐隐发丝线 + 交替色调 ---------- */
+  section + section {
+    border-top: 1px solid;
+    border-image: linear-gradient(90deg, var(--divider-a) 0%, var(--divider-b) 18% 82%, var(--divider-a) 100%) 1;
+  }
+  section:nth-of-type(even) {
+    background: linear-gradient(180deg, transparent 0%, var(--sec-tint) 45% 55%, transparent 100%);
+  }
+  ::selection { background: var(--selection-bg); color: var(--selection-text); }
+  a { color: inherit; text-decoration: none; }
+  .container { max-width: 1060px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---------- Nav（对齐 app.vue header：sticky 毛玻璃 + 底边） ---------- */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: var(--bg-header);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 58px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: var(--btn-bg); color: var(--btn-text);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 14px;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.15s ease;
+  }
+  .brand:hover .logo-mark { transform: scale(1.08); }
+  .brand-name { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+  .version-pill {
+    font-family: var(--mono); font-size: 10px; font-weight: 500;
+    padding: 2px 6px; border-radius: 4px;
+    background: var(--pill-bg); color: var(--pill-text);
+  }
+  .nav-links { display: flex; gap: 22px; font-size: 13.5px; color: var(--text-mid); align-items: center; }
+  .nav-links a:hover { color: var(--text); }
+  .nav-links .gh {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+    border: 1px solid var(--border);
+    background: var(--card);
+    transition: background 0.15s ease;
+  }
+  .nav-links .gh:hover { background: var(--btn-ghost-hover); }
+  @media (max-width: 680px) { .nav-links a:not(.gh) { display: none; } }
+
+  /* ---------- Hero ---------- */
+  .hero { padding: 96px 0 76px; text-align: center; position: relative; overflow: hidden; }
+  /* 旋转轨道环：虚线同心圆缓慢转动 */
+  .hero::before, .hero::after {
+    content: ""; position: absolute; left: 50%; top: 52%;
+    border-radius: 50%; border: 1px dashed var(--border-strong);
+    pointer-events: none;
+  }
+  .hero::before {
+    width: min(820px, 130vw); height: min(820px, 130vw); opacity: 0.5;
+    animation: spin-slow 90s linear infinite;
+  }
+  .hero::after {
+    width: min(1180px, 170vw); height: min(1180px, 170vw); opacity: 0.3;
+    animation: spin-slow 150s linear infinite reverse;
+    border-style: dotted;
+  }
+  @keyframes spin-slow {
+    from { transform: translate(-50%, -50%) rotate(0deg); }
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+  .hero .eyebrow {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 12px; color: var(--text-mid);
+    padding: 5px 14px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+  .hero .eyebrow .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--status);
+  }
+  .hero h1 { margin-top: 24px; font-size: clamp(32px, 6vw, 52px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+  .hero .tagline { margin: 20px auto 0; font-size: clamp(15px, 2.3vw, 18px); color: var(--text-mid); max-width: 660px; }
+  .hero .badges { margin-top: 30px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-family: var(--mono);
+    padding: 4px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text-mid);
+    box-shadow: var(--shadow-card);
+  }
+  .badge b { color: var(--text); font-weight: 600; }
+  .hero .cta { margin-top: 40px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 11px 26px; border-radius: 10px;
+    font-size: 14.5px; font-weight: 600; transition: all 0.15s ease;
+  }
+  .btn-primary { background: var(--btn-bg); color: var(--btn-text); box-shadow: var(--shadow-card); }
+  .btn-primary:hover { background: var(--btn-hover); transform: translateY(-1px); box-shadow: var(--shadow-pop); }
+  .btn-ghost {
+    border: 1px solid var(--border-strong); color: var(--text);
+    background: var(--card); box-shadow: var(--shadow-card);
+  }
+  .btn-ghost:hover { background: var(--btn-ghost-hover); transform: translateY(-1px); }
+
+  /* ---------- Sections ---------- */
+  section { padding: 72px 0; }
+  .sec-head { text-align: center; margin-bottom: 44px; }
+  .sec-head .kicker {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    color: var(--text-dim); letter-spacing: 0.14em; text-transform: uppercase;
+  }
+  .sec-head h2 { font-size: clamp(22px, 4vw, 30px); margin-top: 10px; font-weight: 700; letter-spacing: -0.02em; }
+  .sec-head p { color: var(--text-mid); margin: 12px auto 0; max-width: 620px; font-size: 14.5px; }
+  .sec-head .dot { color: var(--status); }
+
+  /* ---------- Flow ---------- */
+  .flow {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 34px 28px; font-family: var(--mono);
+    font-size: clamp(11px, 1.6vw, 13.5px); line-height: 2.15;
+    color: var(--text-dim); overflow-x: auto; box-shadow: var(--shadow-card);
+  }
+  .flow b { color: var(--text); font-weight: 600; }
+  .flow .stage { color: var(--text-mid); }
+  .flow {
+    position: relative; overflow: hidden;
+  }
+  .flow::before {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(110deg, transparent 30%, var(--flow-shimmer) 50%, transparent 70%);
+    background-size: 220% 100%;
+    animation: shimmer 5.5s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes shimmer {
+    0%, 100% { background-position: 120% 0; }
+    50% { background-position: -20% 0; }
+  }
+
+  /* ---------- 动效：入场 + 滚动显现 ---------- */
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .hero .eyebrow, .hero h1, .hero .tagline, .hero .badges, .hero .cta {
+    opacity: 0;
+    animation: fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .hero .eyebrow { animation-delay: 0.05s; }
+  .hero h1 { animation-delay: 0.15s; }
+  .hero .tagline { animation-delay: 0.28s; }
+  .hero .badges { animation-delay: 0.42s; }
+  .hero .cta { animation-delay: 0.55s; }
+
+  .reveal {
+    opacity: 0; transform: translateY(22px);
+    transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--reveal-delay, 0s);
+    will-change: opacity, transform;
+  }
+  .reveal.visible { opacity: 1; transform: translateY(0); }
+
+  /* 状态点呼吸（对齐 app.vue 的 animate-ping 小绿点） */
+  .eyebrow .dot, .sec-item h4 .dot, footer .dot { position: relative; }
+  .eyebrow .dot::after, .sec-item h4 .dot::after {
+    content: ""; position: absolute; inset: -2px;
+    border-radius: 50%; background: var(--status);
+    animation: ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+  @keyframes ping {
+    0% { transform: scale(1); opacity: 0.55; }
+    70%, 100% { transform: scale(2.4); opacity: 0; }
+  }
+
+  /* 卡片与图标微交互 */
+  .card .icon { display: inline-block; transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+  .card:hover .icon { transform: translateY(-3px) scale(1.12); }
+  .btn:active { transform: translateY(0) scale(0.97); }
+  .table-wrap tr { transition: background 0.15s ease; }
+  .table-wrap tbody tr:hover { background: var(--card-hover); }
+
+  section { scroll-margin-top: 78px; }
+
+  /* 降低动效偏好：全部退化为直接呈现 */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .hero .eyebrow, .hero h1, .hero .tagline, .hero .badges, .hero .cta, .reveal { opacity: 1; transform: none; }
+    html { scroll-behavior: auto; }
+  }
+
+  /* ---------- Feature grid ---------- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 24px 22px; transition: all 0.15s ease;
+    box-shadow: var(--shadow-card);
+  }
+  .card:hover { background: var(--card-hover); transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+  .card .icon { font-size: 24px; }
+  .card h3 { font-size: 15.5px; margin: 12px 0 8px; font-weight: 700; letter-spacing: -0.01em; }
+  .card p { font-size: 13.5px; color: var(--text-mid); }
+  .card ul { margin-top: 10px; padding-left: 18px; font-size: 13px; color: var(--text-mid); }
+  .card ul li { margin: 4px 0; }
+  .card ul li::marker { color: var(--text-dim); }
+  .card code {
+    font-family: var(--mono); font-size: 11.5px;
+    color: var(--text); background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 5px; white-space: nowrap;
+  }
+
+  /* ---------- Table ---------- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-card); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--card); }
+  th, td { padding: 12px 18px; text-align: left; border-bottom: 1px solid var(--border); }
+  th {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--text-dim); background: var(--code-head-bg); font-weight: 600;
+  }
+  tr:last-child td { border-bottom: none; }
+  td { color: var(--text-mid); }
+  td:first-child { color: var(--text); font-weight: 500; }
+  td code { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
+
+  /* ---------- Code blocks ---------- */
+  .code-block { background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-top: 18px; box-shadow: var(--shadow-card); }
+  .code-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 16px; background: var(--code-head-bg);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--text-dim); font-family: var(--mono);
+  }
+  .code-head .dots { display: flex; gap: 6px; }
+  .code-head .dots span { width: 10px; height: 10px; border-radius: 50%; opacity: 0.85; }
+  .code-block pre { padding: 16px 20px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.85; color: var(--text-mid); }
+  .c-cmd { color: var(--text); font-weight: 600; }
+  .c-comment { color: var(--text-dim); }
+  .c-str { color: var(--text); }
+  .c-key { color: var(--text-dim); }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+  @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } }
+  .card h3 .em { color: var(--status); }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .pill {
+    font-family: var(--mono); font-size: 11.5px; padding: 3px 12px;
+    border-radius: 999px; border: 1px solid var(--border);
+    background: var(--pill-bg); color: var(--pill-text);
+  }
+
+  /* ---------- Info strip ---------- */
+  .sec-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .sec-item { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow-card); }
+  .sec-item h4 { font-size: 13.5px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .sec-item h4 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status); flex-shrink: 0; }
+  .sec-item p { font-size: 12.5px; color: var(--text-mid); }
+  .sec-item code { font-family: var(--mono); font-size: 11px; color: var(--text); background: var(--code-bg); border: 1px solid var(--border); padding: 0 5px; border-radius: 4px; }
+
+  /* ---------- Footer（对齐 app.vue footer） ---------- */
+  footer { border-top: 1px solid var(--border); padding: 36px 0 48px; text-align: center; color: var(--text-dim); font-size: 12.5px; }
+  footer .dot { color: var(--status); }
+</style>
+</head>
+<body>
+
+<div class="bg-deco" aria-hidden="true">
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+</div>
+<div class="bg-noise" aria-hidden="true"></div>
+
+<nav>
+  <div class="container nav-inner">
+    <a class="brand" href="#">
+      <span class="logo-mark">S</span>
+      <span class="brand-name">AI Session Hub</span>
+      <span class="version-pill">v0.2.1</span>
+    </a>
+    <div class="nav-links">
+      <a href="#features">功能特性</a>
+      <a href="#memory">记忆体系</a>
+      <a href="#mcp">MCP 服务</a>
+      <a href="#plugins">插件生态</a>
+      <a href="#quickstart">快速开始</a>
+      <a class="gh" href="https://github.com/HelloTomBruce/ai-session-hub">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="container">
+    <span class="eyebrow"><span class="dot"></span>数据不出本机 · 仅监听 127.0.0.1</span>
+    <h1>AI Session Hub</h1>
+    <p class="tagline">
+      本地优先的多源 AI 编码会话聚合中枢 —— 把多个 AI 工具的会话收进本机 SQLite，
+      全文检索、沉淀经验记忆，再通过 MCP 把跨工具上下文回供给 Agent 自己。
+    </p>
+    <div class="badges">
+      <span class="badge"><b>TypeScript</b> 6.0+</span>
+      <span class="badge"><b>Nuxt</b> 4.x</span>
+      <span class="badge"><b>SQLite</b> FTS5 Fulltext</span>
+      <span class="badge"><b>MCP</b> Streamable HTTP</span>
+      <span class="badge"><b>License</b> MIT</span>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" href="#quickstart">快速开始</a>
+      <a class="btn btn-ghost" href="https://github.com/HelloTomBruce/ai-session-hub">GitHub 仓库 ↗</a>
+    </div>
+  </div>
+</header>
+
+<section id="loop">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">Core Loop</div>
+      <h2>沉淀 <span class="dot">→</span> 召回 <span class="dot">→</span> 复用</h2>
+      <p>所有功能都以这个闭环来评估：它服务于闭环吗？它被真实使用了吗？效果可证实吗？</p>
+    </div>
+    <div class="flow">
+      <span class="stage">多源 Agent 会话</span> ──&gt; <b>sessions_cache / messages_cache / fts_messages</b><br>
+      &nbsp;&nbsp;&nbsp;&nbsp;│<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;▼&nbsp;&nbsp;LLM 提炼 / 自动收割 / 手工沉淀<br>
+      <b>memories (draft)</b> ──<span class="stage">人工确认</span>──&gt; <b>memories (confirmed)</b><br>
+      &nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;│&nbsp;&nbsp;同源/同标题/语义去重 + SUPERSEDES 演进&nbsp;&nbsp;│<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;▼&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;▼<br>
+      <b>memory_edges</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="stage">recall（MCP / REST / CLI / UI）</span>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">Features</div>
+      <h2>核心功能特性</h2>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div class="icon">🗂️</div>
+        <h3>多源会话统一管理</h3>
+        <p>统一接入 8 个 AI 编码平台的会话，平台 Tab、统计卡片与会话徽章全部按插件启用状态动态渲染。</p>
+        <ul>
+          <li>批量删除 / 打标签 / 导出 JSON &amp; Markdown</li>
+          <li>智能识别 Agent 自动生成的 AI 标题</li>
+          <li>服务端分页 + 按平台快速筛选</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="icon">🔍</div>
+        <h3>全库智能全文检索</h3>
+        <p>FTS5 + <code>Intl.Segmenter</code> 中英混合分词，毫秒级跨端检索。</p>
+        <ul>
+          <li>覆盖正文、思考过程、工具调用出入参</li>
+          <li>按平台 / 角色 / 工作目录 / 标签 / 时间过滤</li>
+          <li>按会话聚合或平铺双视图，关键词高亮</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="icon">🧠</div>
+        <h3>跨工具记忆图谱</h3>
+        <p>本地 SQLite 记忆图谱：<code>memories</code> + <code>memory_edges</code> + 可选向量索引。</p>
+        <ul>
+          <li>draft-first 质量门，草稿不污染召回池</li>
+          <li>置信度顶棚：空壳 ≤60，无硬证据 ≤88</li>
+          <li>SUPERSEDES 演进链 + 多层去重</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="icon">📚</div>
+        <h3>知识提炼与 ADR 归档</h3>
+        <p>Map-Reduce 跨会话提炼综合复盘，结构化识别技术决策。</p>
+        <ul>
+          <li>ADR / Gotcha / Pattern / Milestone 四类型</li>
+          <li>自动收割产出候选草稿，确认后进召回</li>
+          <li>知识资产中心，支持 Markdown 全量导出</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="icon">🩺</div>
+        <h3>AI 效能诊断（可选）</h3>
+        <p>默认关闭的实验特性，与核心定位解耦，<code>HUB_DIAGNOSIS=on</code> 开启。</p>
+        <ul>
+          <li>S / A / B / C 评级 + 摩擦事件 + 处方建议</li>
+          <li>多 Provider：OpenAI / Anthropic / Gemini</li>
+          <li>关闭时诊断端点返回 409，零成本</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="icon">🔌</div>
+        <h3>内置 MCP 服务端</h3>
+        <p>Streamable HTTP（推荐）+ 15 个内置工具，跨 Agent 知识联动。</p>
+        <ul>
+          <li>记忆召回 / 写入 / 评分 / 图谱检索</li>
+          <li>数据围栏防提示词注入 + 密钥守卫拒入库</li>
+          <li>握手下发 Agent 自主使用协议</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="memory">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">Memory &amp; Recall</div>
+      <h2>记忆与召回体系</h2>
+      <p>原始会话与长期记忆分层：会话进 SQLite 缓存与 FTS5 索引，经验经提炼进入记忆图谱，再回供给 Agent。</p>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <h3>🛡️ 写入与质量规则</h3>
+        <ul>
+          <li><b>统一写入入口</b>：<code>saveMemoryWithDedup</code> 事务内完成节点 upsert 与 SUPERSEDES 边重建</li>
+          <li><b>draft-first</b>：自动产物默认 draft 不进召回，人工确认才晋升 confirmed，草稿不得降级覆盖已确认记忆</li>
+          <li><b>去重与演进</b>：同源会话原地更新；内容差异大时建 SUPERSEDES 链；语义相似度 ≥0.9 的换标题重复被拦截</li>
+          <li><b>置信度</b>：由内容密度 + 硬证据推导，显式传入同样受顶棚约束</li>
+          <li><b>溯源</b>：<code>sourceMeta.sessionId/platform</code> 绑定来源会话，存量可用回填脚本反查</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>📡 召回与排序</h3>
+        <ul>
+          <li><b>候选池</b>：最多 500 条，自动排除 draft 与被覆盖旧版</li>
+          <li><b>多信号融合</b>：cosine 0.45 / lexical 0.25 / engagement 0.10 / freshness 0.10 / confidence 0.10，技术栈匹配额外 +0.15</li>
+          <li><b>权重可调</b>：<code>HUB_RECALL_WEIGHTS</code>（JSON）覆盖任意键，非法配置回退默认</li>
+          <li><b>可选语义</b>：默认 <code>HUB_EMBEDDING=off</code> 零外部依赖，可切本地 Ollama 或 OpenAI 兼容端点</li>
+          <li><b>使用反馈</b>：召回命中与实际拉取自动记录，<code>rate_memory</code> 反馈闭环</li>
+        </ul>
+      </div>
+    </div>
+    <div class="pill-row">
+      <span class="pill">ADR</span><span class="pill">Gotcha</span><span class="pill">Pattern</span>
+      <span class="pill">Milestone</span><span class="pill">SUPERSEDES 链</span><span class="pill">语义去重</span>
+      <span class="pill">溯源回填</span><span class="pill">golden set 评测</span>
+    </div>
+  </div>
+</section>
+
+<section id="mcp">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">MCP Server</div>
+      <h2>让每个 Agent 都带上全队记忆</h2>
+      <p>在 Claude Code、Cursor、Codex、AGY、OpenCode 等工具中把 Session Hub 配置为 MCP 服务器，AI 即可检索跨工具会话上下文、排错经验与 ADR 决策。</p>
+    </div>
+    <div class="code-block">
+      <div class="code-head">
+        <span>~/.claude.json — Claude Code 配置</span>
+        <div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div>
+      </div>
+      <pre>{
+  <span class="c-key">"mcpServers"</span>: {
+    <span class="c-key">"session-hub"</span>: {
+      <span class="c-str">"url"</span>: <span class="c-str">"http://localhost:3877/api/mcp/streamable"</span>
+    }
+  }
+}</pre>
+    </div>
+    <div class="sec-strip" style="margin-top:18px">
+      <div class="sec-item">
+        <h4><span class="dot"></span>记忆工具</h4>
+        <p><code>recall_memories</code> · <code>save_memory</code> · <code>get_memory</code> · <code>rate_memory</code> · <code>search_memory_graph</code></p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>检索工具</h4>
+        <p><code>search_sessions_fts</code> · <code>get_session_details</code> · <code>list_sessions</code> · <code>search_knowledge_vault</code></p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>安全机制</h4>
+        <p>数据围栏包裹召回输出防提示词注入；密钥守卫检测私钥/JWT 形态，命中拒绝入库，无绕过。</p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>自主使用协议</h4>
+        <p>握手下发 <code>initialize.instructions</code>：任务前 recall、报错先查 Gotcha、完成后沉淀、消费后反馈。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="plugins">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">Plugin Ecosystem</div>
+      <h2>插件化架构</h2>
+      <p>pnpm workspace monorepo，核心契约与各 Agent 适配器完全解耦；还支持声明式 JSON 零代码接入。</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>插件包</th><th>目标平台</th><th>数据格式</th></tr></thead>
+        <tbody>
+          <tr><td><code>plugin-pi</code></td><td>Pi CLI</td><td>session.jsonl（兼容嵌套布局）</td></tr>
+          <tr><td><code>plugin-claude</code></td><td>Claude Code</td><td>JSONL 会话</td></tr>
+          <tr><td><code>plugin-opencode</code></td><td>OpenCode CLI</td><td>JSON 存储</td></tr>
+          <tr><td><code>plugin-codex</code></td><td>Codex App</td><td>JSONL 会话</td></tr>
+          <tr><td><code>plugin-agy</code></td><td>Antigravity (AGY)</td><td>JSONL 会话</td></tr>
+          <tr><td><code>plugin-workbuddy</code></td><td>WorkBuddy</td><td>JSONL 会话</td></tr>
+          <tr><td><code>plugin-zcode</code></td><td>ZCode 桌面端 / CLI</td><td>SQLite / JSONL</td></tr>
+          <tr><td><code>plugin-dsh</code></td><td>DeepSeek Harness (DSH)</td><td>JSONL 会话</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:14px; font-size:13px; color:var(--text-mid)">
+      声明式接入：在 <code style="font-family:var(--mono); color:var(--text); background:var(--code-bg); border:1px solid var(--border); padding:1px 6px; border-radius:5px; font-size:11.5px">~/.session-hub/plugins/*.json</code> 中声明
+      <code style="font-family:var(--mono); color:var(--text); background:var(--code-bg); border:1px solid var(--border); padding:1px 6px; border-radius:5px; font-size:11.5px">template-jsonl</code> / <code style="font-family:var(--mono); color:var(--text); background:var(--code-bg); border:1px solid var(--border); padding:1px 6px; border-radius:5px; font-size:11.5px">template-sqlite</code> 即自动注册，无需写代码。
+    </p>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="container">
+    <div class="sec-head">
+      <div class="kicker">Quick Start</div>
+      <h2>快速开始</h2>
+    </div>
+    <div class="code-block">
+      <div class="code-head">
+        <span>全局安装（推荐）</span>
+        <div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div>
+      </div>
+      <pre><span class="c-comment"># 全局安装并启动，访问 http://127.0.0.1:3877</span>
+<span class="c-cmd">npm</span> install -g session-hub
+<span class="c-cmd">session-hub</span></pre>
+    </div>
+    <div class="code-block">
+      <div class="code-head">
+        <span>源码开发</span>
+        <div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div>
+      </div>
+      <pre><span class="c-cmd">git</span> clone https://github.com/HelloTomBruce/ai-session-hub.git
+<span class="c-cmd">cd</span> session-hub
+<span class="c-cmd">pnpm</span> install                       <span class="c-comment"># 自动编译核心与插件包</span>
+<span class="c-cmd">pnpm</span> dev                           <span class="c-comment"># 开发模式 http://localhost:3877</span>
+
+<span class="c-comment"># 质量门禁（CI 同款四件套，全绿才可合并）</span>
+<span class="c-cmd">pnpm</span> run lint &amp;&amp; <span class="c-cmd">pnpm</span> run typecheck
+<span class="c-cmd">pnpm</span> run test &amp;&amp; <span class="c-cmd">pnpm</span> run build</pre>
+    </div>
+    <div class="sec-strip" style="margin-top:20px">
+      <div class="sec-item">
+        <h4><span class="dot"></span>数据目录</h4>
+        <p><code>HUB_HOME</code>（默认 <code>~/.session-hub</code>），核心是单个 SQLite 库 <code>session-hub.db</code>（schema v13）。</p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>安全边界</h4>
+        <p>默认只监听 <code>127.0.0.1:3877</code>，跨出本机必须显式设置 <code>HUB_TOKEN</code>（Bearer 头 / 首访换 HttpOnly Cookie）。</p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>语义向量</h4>
+        <p>默认 <code>HUB_EMBEDDING=off</code>；可切本地 Ollama（推荐 <code>bge-m3</code>）或 OpenAI 兼容端点。</p>
+      </div>
+      <div class="sec-item">
+        <h4><span class="dot"></span>CLI</h4>
+        <p><code>hub</code> 命令直连本地 SQLite 与 HTTP API；<code>hub harvest</code> 产出候选草稿，确认后进召回。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="container">
+    <p>AI Session Hub — 数据不出本机的 AI 编码记忆中枢</p>
+    <p style="margin-top:6px">MIT License © 2026 Session Hub Contributors · Made with <span class="dot">●</span> for developers</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  var groups = [
+    'section .sec-head',
+    'section .flow',
+    'section .grid > .card',
+    'section .two-col > .card',
+    'section .table-wrap',
+    'section .pill-row',
+    'section .code-block',
+    'section .sec-strip > .sec-item',
+    'section > .container > p'
+  ];
+  var targets = document.querySelectorAll(groups.join(', '));
+  var staggerParents = '.grid, .two-col, .sec-strip';
+
+  targets.forEach(function (el) {
+    el.classList.add('reveal');
+    var parent = el.parentElement;
+    if (parent && parent.matches(staggerParents)) {
+      var siblings = Array.prototype.indexOf.call(parent.children, el);
+      el.style.setProperty('--reveal-delay', Math.min(siblings * 70, 420) + 'ms');
+    }
+  });
+
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('visible');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+
+  targets.forEach(function (el) { io.observe(el); });
+})();
+</script>
+
+</body>
+</html>
