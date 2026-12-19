@@ -43,6 +43,24 @@ const MAX_EMBED_CHARS = 4000
 /** 单次 embedding 请求超时；端点挂起时快速失败，避免阻塞保存/召回 */
 const EMBED_TIMEOUT_MS = 10_000
 
+/** 从非 2xx 响应体尽力抽一段可读错误信息（openai 兼容端点多为 {error:{message}} / ollama 为 {error}） */
+async function readEndpointError(res: Response): Promise<string> {
+  let detail = ''
+  try {
+    const body = await res.json() as Record<string, unknown>
+    const err = body?.error
+    if (typeof err === 'string') detail = err
+    else if (err && typeof err === 'object' && typeof (err as Record<string, unknown>).message === 'string') {
+      detail = (err as Record<string, unknown>).message as string
+    }
+    if (!detail && typeof body?.message === 'string') detail = body.message as string
+  } catch {
+    // 响应体非 JSON 时忽略，只保留状态码
+  }
+  const clean = String(detail || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  return clean ? `：${clean}` : ''
+}
+
 /**
  * 按给定配置发起一次向量化请求（网络与解析失败直接抛错，不吞）。
  * embedText（保存/召回主链路）负责捕获降级；连通性测试端点负责把错误回显给 UI。
@@ -55,7 +73,7 @@ async function requestEmbedding(cfg: EmbeddingConfig, input: string): Promise<{ 
       body: JSON.stringify({ model: cfg.model, prompt: input }),
       signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok) throw new Error(`HTTP ${res.status}${await readEndpointError(res)}`)
     const data = await res.json() as { embedding?: number[] }
     if (!Array.isArray(data.embedding) || data.embedding.length === 0) throw new Error('端点返回了空向量')
     return { model: cfg.model, vec: data.embedding }
@@ -70,7 +88,15 @@ async function requestEmbedding(cfg: EmbeddingConfig, input: string): Promise<{ 
     body: JSON.stringify({ model: cfg.model, input }),
     signal: AbortSignal.timeout(EMBED_TIMEOUT_MS)
   })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  if (!res.ok) {
+    const status = res.status
+    // 401 单独标注并区分「没配 key」与「key 无效」：硅基流动等网关对无 key 请求
+    // 也回 Token is invalid，单看端点报错分不出来，用本地配置状态讲清下一步该做什么
+    const hint = status === 401
+      ? (cfg.apiKey?.trim() ? '（API Key 无效或已过期）' : '（未配置 API Key）')
+      : ''
+    throw new Error(`HTTP ${status}${hint}${await readEndpointError(res)}`)
+  }
   const data = await res.json() as { data?: Array<{ embedding?: number[] }> }
   const vec = data.data?.[0]?.embedding
   if (!Array.isArray(vec) || vec.length === 0) throw new Error('端点返回了空向量')
@@ -86,7 +112,7 @@ export async function embedText(text: string): Promise<{ model: string, vec: num
   try {
     return await requestEmbedding(cfg, input)
   } catch (err) {
-    logger.warn('[Embedding] embedText failed:', err instanceof Error ? err.message : String(err))
+    logger.warn(`[Embedding] embedText failed (${cfg.provider} ${cfg.model} @ ${cfg.url}):`, err instanceof Error ? err.message : String(err))
     return null
   }
 }

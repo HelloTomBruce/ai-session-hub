@@ -191,6 +191,94 @@ test('testEmbeddingConnection：off 抛错带指引，死端点抛错（供测�
   )
 })
 
+test('testEmbeddingConnection：401 按 key 配置状态区分提示 + 透传服务端错误体 message', async () => {
+  const { testEmbeddingConnection } = await import('../../server/utils/memory-embedding')
+
+  const g = globalThis as unknown as Record<string, unknown>
+  const realFetch = g.fetch
+  let capturedHeaders: Record<string, string> = {}
+  g.fetch = (async (url: unknown, init?: { headers?: Record<string, string> }) => {
+    capturedHeaders = (init?.headers || {}) as Record<string, string>
+    return {
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { message: 'Invalid API key provided', type: 'invalid_request_error' } })
+    }
+  }) as typeof fetch
+  try {
+    // 有 key：Authorization 头应带上，且 401 提示「无效或已过期」（而非「未配置」）
+    await assert.rejects(
+      async () => { await testEmbeddingConnection({ provider: 'openai', url: 'https://api.siliconflow.cn/v1', model: 'm', apiKey: 'sk-bad' }) },
+      (err: Error) => {
+        assert.equal(err.message.includes('HTTP 401'), true)
+        assert.equal(err.message.includes('API Key 无效或已过期'), true)
+        assert.equal(err.message.includes('Invalid API key provided'), true)
+        return true
+      }
+    )
+    assert.equal(capturedHeaders.Authorization, 'Bearer sk-bad')
+
+    // 无 key：请求不带 Authorization 头，401 提示「未配置」（指路去填 key）
+    await assert.rejects(
+      async () => { await testEmbeddingConnection({ provider: 'openai', url: 'https://api.siliconflow.cn/v1', model: 'm' }) },
+      (err: Error) => {
+        assert.equal(err.message.includes('HTTP 401'), true)
+        assert.equal(err.message.includes('未配置 API Key'), true)
+        return true
+      }
+    )
+    assert.equal(capturedHeaders.Authorization, undefined)
+  } finally {
+    g.fetch = realFetch
+  }
+})
+
+test('testEmbeddingConnection：readEndpointError 各形态——{message} 网关体 / ollama {error} 字符串 / 非 JSON 体兜底', async () => {
+  const { testEmbeddingConnection } = await import('../../server/utils/memory-embedding')
+
+  const g = globalThis as unknown as Record<string, unknown>
+  const realFetch = g.fetch
+  const stub = (status: number, jsonImpl: () => Promise<unknown>) => ({ ok: false, status, json: jsonImpl })
+  try {
+    // 硅基流动形态：{code, message}（无 key → 「未配置 API Key」+ message 透传）
+    g.fetch = (async () => stub(401, async () => ({ code: 30014, message: 'Token is invalid.' }))) as typeof fetch
+    await assert.rejects(
+      async () => { await testEmbeddingConnection({ provider: 'openai', url: 'https://api.siliconflow.cn/v1', model: 'm' }) },
+      (err: Error) => {
+        assert.equal(err.message.includes('HTTP 401'), true)
+        assert.equal(err.message.includes('未配置 API Key'), true)
+        assert.equal(err.message.includes('Token is invalid.'), true)
+        return true
+      }
+    )
+
+    // 非 JSON 错误体（如网关返回 HTML）：只回状态码，不附加「：详情」，也不抛解析异常
+    g.fetch = (async () =>
+      stub(502, async () => { throw new Error('Unexpected token < in JSON') })) as typeof fetch
+    await assert.rejects(
+      async () => { await testEmbeddingConnection({ provider: 'openai', url: 'https://api.example.com/v1', model: 'm', apiKey: 'sk-x' }) },
+      (err: Error) => {
+        assert.equal(err.message.includes('HTTP 502'), true)
+        assert.equal(err.message.includes('：'), false, '非 JSON 体不应附加错误详情')
+        return true
+      }
+    )
+
+    // ollama 形态：{error: "字符串"}（500 不带 401 hint）
+    g.fetch = (async () => stub(500, async () => ({ error: 'model "bge-m3" not found, try pulling it first' }))) as typeof fetch
+    await assert.rejects(
+      async () => { await testEmbeddingConnection({ provider: 'ollama', url: 'http://127.0.0.1:11434', model: 'bge-m3' }) },
+      (err: Error) => {
+        assert.equal(err.message.includes('HTTP 500'), true)
+        assert.equal(err.message.includes('not found'), true)
+        return true
+      }
+    )
+  } finally {
+    g.fetch = realFetch
+  }
+})
+
 test('getEmbeddingVectorStatus：数据驱动重嵌建议（评审 C3）', async () => {
   const { getEmbeddingVectorStatus } = await import('../../server/utils/embedding-config')
   const { memoryService } = await import('../../server/utils/memory-service')
