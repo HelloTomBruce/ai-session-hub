@@ -82,6 +82,11 @@ const loadSettings = async () => {
   }
 }
 
+// 弹窗每次打开都重新拉取已保存配置，保证保存后再次打开能回显（含 apiKey 掩码）
+watch(() => props.open, (open) => {
+  if (open) loadSettings()
+})
+
 /** 弹窗双 Tab：LLM Judge（诊断大模型）与 Embedding（记忆召回语义向量） */
 const tabItems = [
   { label: 'LLM Judge', icon: 'i-lucide-cpu', slot: 'llm', value: 'llm' },
@@ -164,7 +169,11 @@ const saveSettings = async () => {
           form.value.apiKey = ''
         }
       })(),
-      embedPanel.value?.save() ?? Promise.resolve()
+      (async () => {
+        // 面板未挂载时不再静默跳过：否则「保存成功」会掩盖 Embedding 域根本没保存
+        if (!embedPanel.value) throw new Error('Embedding 设置面板尚未加载完成，请稍后重试')
+        await embedPanel.value.save()
+      })()
     ])
 
     if (llmResult.status === 'rejected') {
@@ -224,6 +233,7 @@ const saveSettings = async () => {
         <!-- Tabs：LLM Judge（诊断大模型） / Embedding（记忆召回向量） -->
         <UTabs
           :items="tabItems"
+          :unmount-on-hide="false"
           default-value="llm"
           size="sm"
           color="neutral"
@@ -403,7 +413,10 @@ const saveSettings = async () => {
           </template>
 
           <template #embedding>
-            <EmbeddingSettingsPanel :open="isOpen" />
+            <EmbeddingSettingsPanel
+              ref="embedPanel"
+              :open="isOpen"
+            />
           </template>
         </UTabs>
 
