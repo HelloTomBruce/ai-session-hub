@@ -372,6 +372,8 @@ class MemoryService {
       const item = parseMemoryRow(row)
       const supRows = db.prepare('SELECT to_id FROM memory_edges WHERE from_id = ? AND type = \'SUPERSEDES\'').all(id) as Array<{ to_id: string }>
       item.supersededIds = supRows.map(r => r.to_id)
+      const supByRows = db.prepare('SELECT from_id FROM memory_edges WHERE to_id = ? AND type = \'SUPERSEDES\'').all(id) as Array<{ from_id: string }>
+      item.supersededByIds = supByRows.map(r => r.from_id)
       return item
     } catch (err) {
       logger.error('[MemoryService] Error getting memory:', err)
@@ -421,11 +423,41 @@ class MemoryService {
       const offset = options.offset || 0
       const limit = options.limit || 50
       const paginated = items.slice(offset, offset + limit)
+      this.attachSupersedeEdges(paginated)
 
       return { items: paginated, total }
     } catch (err) {
       logger.error('[MemoryService] Error listing memories:', err)
       return { items: [], total: 0 }
+    }
+  }
+
+  /**
+   * 批量填充 SUPERSEDES 双向演进关联（出边 supersededIds / 入边 supersededByIds），
+   * 供界面渲染「已被替代」徽标与详情演进链；SUPERSEDES 边量级极小，一次全表读避免 N+1。
+   */
+  private attachSupersedeEdges(items: MemoryGraphItem[]): void {
+    try {
+      const rows = this.getDb().prepare('SELECT from_id, to_id FROM memory_edges WHERE type = \'SUPERSEDES\'').all() as Array<{ from_id: string, to_id: string }>
+      if (rows.length === 0) return
+      const outMap = new Map<string, string[]>()
+      const inMap = new Map<string, string[]>()
+      const push = (map: Map<string, string[]>, key: string, val: string) => {
+        const list = map.get(key)
+        if (list) list.push(val)
+        else map.set(key, [val])
+      }
+      for (const r of rows) {
+        if (!r.from_id || !r.to_id) continue
+        push(outMap, r.from_id, r.to_id)
+        push(inMap, r.to_id, r.from_id)
+      }
+      for (const item of items) {
+        item.supersededIds = outMap.get(item.id) || []
+        item.supersededByIds = inMap.get(item.id) || []
+      }
+    } catch (err) {
+      logger.error('[MemoryService] Error in attachSupersedeEdges:', err)
     }
   }
 

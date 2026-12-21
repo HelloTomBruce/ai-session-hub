@@ -74,7 +74,10 @@ export interface MemoryGraphItem extends MemoryNodeData {
   techConcepts: TechConceptEntity[]
   problems: ProblemEntity[]
   snippets: PatternSnippetEntity[]
+  /** 出边：本记忆演进替代的旧记忆 id 列表（getMemory / listMemories 填充） */
   supersededIds?: string[]
+  /** 入边：替代本记忆的新记忆 id 列表（getMemory / listMemories 填充；非空表示本记忆已被替代、退出召回） */
+  supersededByIds?: string[]
 }
 
 /**
@@ -178,6 +181,7 @@ export function parseMemoryRow(row: MemoryDbRow): MemoryGraphItem {
     techConcepts: parse(row.tech_concepts_json, [] as TechConceptEntity[]),
     problems: parse(row.problems_json, [] as ProblemEntity[]),
     snippets: parse(row.snippets_json, [] as PatternSnippetEntity[]),
-    supersededIds: []
+    supersededIds: [],
+    supersededByIds: []
   }
 }
