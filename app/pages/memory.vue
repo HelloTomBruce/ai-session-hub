@@ -9,7 +9,6 @@ const selectedProject = ref('all')
 const isDetailOpen = ref(false)
 const currentItem = ref<MemoryGraphItem | null>(null)
 const isCreateOpen = ref(false)
-const copySuccess = ref(false)
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -122,46 +121,35 @@ const typeFilters = computed(() => {
   return filterList
 })
 
-function getTypeBadgeColor(type: string) {
-  switch (type) {
-    case 'ADR': return 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800'
-    case 'Gotcha': return 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800'
-    case 'BestPractice': return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
-    case 'Pattern': return 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800'
-    case 'Workflow': return 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
-    case 'Config': return 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-200 dark:border-cyan-800'
-    default: return 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700'
+// 演进链（supersededIds / supersededByIds）仅由详情接口填充，列表数据没有；
+// 拉取失败时回退列表缓存（无演进链数据但弹窗可用），并保留错误提示，不静默吞掉服务端异常。
+async function openDetailById(id: string) {
+  try {
+    const res = await $fetch<{ success: boolean, item: MemoryGraphItem }>(`/api/memory/${encodeURIComponent(id)}`)
+    currentItem.value = res.item
+  } catch (err) {
+    console.error('[Memory] 加载记忆详情失败:', err)
+    toast.add({ title: '加载记忆详情失败，已展示列表缓存数据', color: 'error', icon: 'i-lucide-alert-circle' })
+    currentItem.value = memories.value.find(m => m.id === id) || null
   }
+  if (currentItem.value) isDetailOpen.value = true
 }
 
-function openDetail(item: MemoryGraphItem) {
-  currentItem.value = item
-  isDetailOpen.value = true
+/** 演进链节点标题：优先列表缓存，未收录时回落为 id */
+function titleOf(id: string): string {
+  return memories.value.find(m => m.id === id)?.title || ''
 }
 
 // 深链支持：/memory?id=mem_xxx 自动打开详情
 onMounted(async () => {
   const id = useRoute().query.id
   if (typeof id !== 'string' || !id) return
-  try {
-    const res = await $fetch<{ success: boolean, item: MemoryGraphItem }>(`/api/memory/${encodeURIComponent(id)}`)
-    if (res?.item) openDetail(res.item)
-  } catch (err) {
-    console.error('[Memory] 深链加载失败:', err)
-  }
+  await openDetailById(id)
 })
 
 // 拓扑图谱中点击 Memory 节点：按 id 拉取完整内容后打开详情抽屉
-async function handleGraphNodeClick(id: string) {
-  try {
-    const res = await $fetch<{ success: boolean, item: MemoryGraphItem }>(`/api/memory/${id}`)
-    if (res?.item) {
-      openDetail(res.item)
-    }
-  } catch (err) {
-    console.error('[Memory] 加载记忆详情失败:', err)
-    toast.add({ title: '加载记忆详情失败', color: 'error', icon: 'i-lucide-alert-circle' })
-  }
+function handleGraphNodeClick(id: string) {
+  openDetailById(id)
 }
 
 const confirmingId = ref<string | null>(null)
@@ -194,18 +182,6 @@ async function deleteItem(id: string) {
     refreshMeta()
   } catch (err) {
     toast.add({ title: `删除失败: ${err instanceof Error ? err.message : String(err)}`, color: 'error', icon: 'i-lucide-alert-triangle' })
-  }
-}
-
-async function copyMarkdown(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    copySuccess.value = true
-    setTimeout(() => {
-      copySuccess.value = false
-    }, 2000)
-  } catch {
-    toast.add({ title: '复制失败', color: 'error' })
   }
 }
 
@@ -491,85 +467,12 @@ async function submitManualMemory() {
         v-else
         class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
       >
-        <div
+        <MemoryCard
           v-for="item in memories"
           :key="item.id"
-          class="group bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 p-4 hover:border-violet-400/80 dark:hover:border-violet-600/80 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between space-y-3"
-          @click="openDetail(item)"
-        >
-          <div class="space-y-2">
-            <!-- Type & Meta Badges -->
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-medium border"
-                  :class="getTypeBadgeColor(item.type)"
-                >
-                  <span>{{ item.type }}</span>
-                </span>
-                <span
-                  v-if="item.status === 'draft'"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-medium border border-amber-300/60 bg-amber-50 text-amber-600 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-400"
-                  title="低置信或证据存疑，未进入召回池；确认后可提升为正式记忆"
-                >
-                  <UIcon
-                    name="i-lucide-shield-question"
-                    class="w-3 h-3"
-                  />
-                  draft 待确认
-                </span>
-              </div>
-              <span class="text-[10px] text-zinc-400 font-mono">
-                {{ new Date(item.updatedAt).toLocaleDateString() }}
-              </span>
-            </div>
-
-            <!-- Title -->
-            <h3 class="text-sm font-bold text-zinc-900 dark:text-zinc-100 line-clamp-2 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">
-              {{ item.title }}
-            </h3>
-
-            <!-- Summary -->
-            <p class="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-3 leading-relaxed">
-              {{ item.summary || item.content }}
-            </p>
-          </div>
-
-          <!-- Entity Chips -->
-          <div class="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800/60">
-            <!-- Tech concepts -->
-            <div
-              v-if="item.techConcepts && item.techConcepts.length > 0"
-              class="flex flex-wrap gap-1"
-            >
-              <span
-                v-for="tech in item.techConcepts.slice(0, 3)"
-                :key="tech.name"
-                class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60"
-              >
-                {{ tech.name }}
-              </span>
-              <span
-                v-if="item.techConcepts.length > 3"
-                class="text-[10px] text-zinc-400 font-mono self-center"
-              >
-                +{{ item.techConcepts.length - 3 }}
-              </span>
-            </div>
-
-            <!-- Projects -->
-            <div
-              v-if="item.projects && item.projects.length > 0"
-              class="flex items-center gap-1 text-[11px] text-zinc-400 font-mono"
-            >
-              <UIcon
-                name="i-lucide-folder"
-                class="w-3 h-3 text-zinc-400 shrink-0"
-              />
-              <span class="truncate">{{ item.projects.map(p => p.name).join(', ') }}</span>
-            </div>
-          </div>
-        </div>
+          :item="item"
+          @open="openDetailById"
+        />
       </div>
     </div>
 
@@ -586,7 +489,7 @@ async function submitManualMemory() {
         </div>
 
         <!-- 拓扑图谱：力导向渲染（节点可拖拽 / 滚轮缩放，点击 Memory 节点查看详情） -->
-        <div class="relative w-full h-96 bg-zinc-50 dark:bg-zinc-950/60 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 overflow-hidden">
+        <div class="relative w-full h-[78vh] min-h-[640px] bg-zinc-50 dark:bg-zinc-950/60 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 overflow-hidden">
           <ClientOnly>
             <MemoryGraphChart
               :data="graphData"
@@ -604,150 +507,16 @@ async function submitManualMemory() {
     </div>
 
     <!-- Detail Drawer / Modal -->
-    <UModal
+    <MemoryDetailModal
+      :item="currentItem"
       :open="isDetailOpen"
-      class="max-w-3xl"
-      :ui="{ content: 'max-w-3xl sm:max-w-3xl' }"
+      :confirming-id="confirmingId"
+      :resolve-title="titleOf"
       @update:open="isDetailOpen = $event"
-    >
-      <template #content>
-        <div
-          v-if="currentItem"
-          class="p-6 space-y-5"
-        >
-          <!-- Detail Header -->
-          <div class="flex items-start justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4">
-            <div class="space-y-1.5">
-              <div class="flex items-center gap-2">
-                <span
-                  class="px-2.5 py-0.5 rounded-md text-xs font-mono font-semibold border"
-                  :class="getTypeBadgeColor(currentItem.type)"
-                >
-                  {{ currentItem.type }}
-                </span>
-                <span class="text-xs text-zinc-400 font-mono">
-                  更新于: {{ new Date(currentItem.updatedAt).toLocaleString() }}
-                </span>
-              </div>
-              <h2 class="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-                {{ currentItem.title }}
-              </h2>
-            </div>
-            <UButton
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-x"
-              size="sm"
-              @click="isDetailOpen = false"
-            />
-          </div>
-
-          <!-- Summary -->
-          <div class="p-3.5 rounded-xl bg-violet-50/50 dark:bg-violet-950/20 border border-violet-200/60 dark:border-violet-800/60 text-xs text-violet-900 dark:text-violet-200 leading-relaxed font-medium">
-            {{ currentItem.summary }}
-          </div>
-
-          <!-- Topology Entities Badges -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <!-- Tech Concepts -->
-            <div
-              v-if="currentItem.techConcepts && currentItem.techConcepts.length > 0"
-              class="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 space-y-1.5"
-            >
-              <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                关联技术概念 (:TechConcept)
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="t in currentItem.techConcepts"
-                  :key="t.name"
-                  class="px-2 py-0.5 rounded text-xs font-mono bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                >
-                  {{ t.name }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Projects -->
-            <div
-              v-if="currentItem.projects && currentItem.projects.length > 0"
-              class="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 space-y-1.5"
-            >
-              <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-                适用项目上下文 (:Project)
-              </div>
-              <div class="space-y-1">
-                <div
-                  v-for="p in currentItem.projects"
-                  :key="p.name"
-                  class="text-xs font-mono text-zinc-700 dark:text-zinc-300"
-                >
-                  <span class="font-bold text-blue-600 dark:text-blue-400">{{ p.name }}</span>
-                  <span
-                    v-if="p.cwd"
-                    class="text-zinc-400 text-[11px] block truncate"
-                  >{{ p.cwd }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Markdown Content -->
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-              <span>详细方案与规约 (Markdown)</span>
-              <button
-                class="text-xs text-violet-600 dark:text-violet-400 hover:underline cursor-pointer flex items-center gap-1"
-                @click="copyMarkdown(currentItem.content)"
-              >
-                <UIcon
-                  :name="copySuccess ? 'i-lucide-check' : 'i-lucide-copy'"
-                  class="w-3.5 h-3.5"
-                />
-                <span>{{ copySuccess ? '已复制' : '复制全文' }}</span>
-              </button>
-            </div>
-            <div class="p-4 rounded-xl bg-zinc-900 text-zinc-100 font-mono text-xs max-h-72 overflow-y-auto whitespace-pre-wrap leading-relaxed border border-zinc-800">
-              {{ currentItem.content }}
-            </div>
-          </div>
-
-          <!-- Footer Actions -->
-          <div class="flex items-center justify-between pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            <div class="flex items-center gap-2">
-              <UButton
-                color="error"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                size="sm"
-                @click="deleteItem(currentItem.id)"
-              >
-                删除记忆
-              </UButton>
-              <UButton
-                v-if="currentItem.status === 'draft'"
-                color="primary"
-                variant="soft"
-                icon="i-lucide-shield-check"
-                size="sm"
-                :loading="confirmingId === currentItem.id"
-                @click="confirmDraft(currentItem.id)"
-              >
-                确认提升为正式记忆
-              </UButton>
-            </div>
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="isDetailOpen = false"
-            >
-              关闭
-            </UButton>
-          </div>
-        </div>
-      </template>
-    </UModal>
+      @jump="openDetailById"
+      @delete="deleteItem"
+      @confirm="confirmDraft"
+    />
 
     <!-- Manual Create Memory Modal -->
     <UModal

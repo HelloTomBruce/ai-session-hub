@@ -94,6 +94,9 @@ function buildOption(dark: boolean): echarts.EChartsCoreOption {
     },
     tooltip: {
       trigger: 'item',
+      // confine 弹层不溢出画布；extraCssText 覆盖 ECharts 默认 nowrap，长文案自动换行
+      confine: true,
+      extraCssText: 'white-space:normal;word-break:break-word;max-width:360px;',
       backgroundColor: dark ? '#18181b' : '#ffffff',
       borderColor: dark ? '#3f3f46' : '#e4e4e7',
       textStyle: { color: dark ? '#e4e4e7' : '#27272a', fontSize: 12 },
@@ -120,16 +123,21 @@ function buildOption(dark: boolean): echarts.EChartsCoreOption {
         type: 'graph',
         layout: 'force',
         roam: true,
-        draggable: true,
+        // echarts 6 默认 roamTrigger 只允许在「图形内容包围盒」内平移，画布四周纯空白拖不动；
+        // 'global' 让整块画布任意位置都可拖动平移
+        roamTrigger: 'global',
+        // draggable 关闭：series 级 draggable 会劫持节点命中区域内的 mousedown（含贴近节点的按下点），
+        // 节点被力导向吸回 + 整图重排，导致画布无法平移；查看型图谱左键统一平移，位置由布局自动维护
+        // （滚轮缩放不受影响）
         categories: CATEGORIES.map(c => ({ name: c.name, itemStyle: { color: c.color } })),
         data: nodes,
         links: edges,
         edgeSymbol: ['none', 'arrow'],
         edgeSymbolSize: 7,
         force: {
-          repulsion: 240,
-          edgeLength: [60, 140],
-          gravity: 0.08,
+          repulsion: 400,
+          edgeLength: [80, 200],
+          gravity: 0.06,
           friction: 0.25
         },
         label: {
@@ -182,5 +190,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="containerRef" />
+  <div class="relative w-full h-full">
+    <div
+      ref="containerRef"
+      class="w-full h-full"
+    />
+    <!-- 边类型图例：虚线箭头 = SUPERSEDES 演进链，实线 = 实体关联 -->
+    <div class="absolute bottom-2 left-2 flex items-center gap-3 text-[10px] font-mono text-zinc-400 dark:text-zinc-500 pointer-events-none select-none">
+      <span class="flex items-center gap-1">
+        <span class="inline-block w-6 border-t border-dashed border-zinc-400 dark:border-zinc-600" />
+        <span>→ 演进 SUPERSEDES</span>
+      </span>
+      <span class="flex items-center gap-1">
+        <span class="inline-block w-6 border-t border-zinc-300 dark:border-zinc-700" />
+        <span>实体关联</span>
+      </span>
+    </div>
+  </div>
 </template>
