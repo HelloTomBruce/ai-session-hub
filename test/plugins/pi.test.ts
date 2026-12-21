@@ -52,3 +52,25 @@ test('PiPlugin：递归识别 session.jsonl + 旧平铺布局，排除 subagent 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('PiPlugin：getMessages 将原生 toolResult 角色归一化为统一 tool 角色', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-test-'))
+  try {
+    writeJsonl(path.join(dir, '--projC--', 'ts_sessC', 'run-0', 'session.jsonl'), [
+      { type: 'session', id: 'sess-tool', cwd: '/tmp/projC', title: 'Tool Result' },
+      { type: 'message', message: { role: 'user', content: '跑一下测试' } },
+      { type: 'message', message: { role: 'assistant', content: '好的，开始执行' } },
+      { type: 'message', message: { role: 'toolResult', content: '3 tests passed' } }
+    ])
+
+    const plugin = new PiPlugin(dir)
+    const session = plugin.getSessions().find(s => s.id === 'sess-tool')
+    assert.ok(session, '应识别出会话')
+
+    const messages = plugin.getMessages('sess-tool', session)
+    assert.deepEqual(messages.map(m => m.role), ['user', 'assistant', 'tool'])
+    assert.equal(messages[2].content, '3 tests passed', '工具结果内容应保留')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

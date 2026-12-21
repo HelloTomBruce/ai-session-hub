@@ -176,7 +176,11 @@ export class PiPlugin implements SessionPlugin {
 
     for (const parsed of lines) {
       if (parsed.type === 'message') {
-        const role = parsed.message?.role || 'assistant'
+        // pi 原生角色归一化：toolResult（工具执行结果）→ 统一类型 'tool'。
+        // 不归一化会被 plugin-validate 白名单降级为 user，污染 FTS 角色过滤、
+        // analyzer 证据归因（role==='tool' 分支永不命中）与价值评估。
+        const rawRole = parsed.message?.role || 'assistant'
+        const role = rawRole === 'toolResult' ? 'tool' : rawRole
         let content = ''
         let thought = ''
         const toolCalls: SessionToolCall[] = []
