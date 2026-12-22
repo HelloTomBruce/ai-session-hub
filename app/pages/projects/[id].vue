@@ -102,6 +102,8 @@ async function resolveApproval(ws: string, taskId: string, approvalId: string, o
 // 项目工作区路径（批红接口需要）
 const workspacePath = computed(() => overview.value?.project.rootPath ?? '')
 
+const selectedTaskId = ref<string | null>(null)
+
 const tab = ref('tasks')
 const tabs = [
   { label: '任务', value: 'tasks', icon: 'i-lucide-kanban' },
@@ -188,7 +190,8 @@ const tabs = [
         <div
           v-for="t in tasks"
           :key="t.id"
-          class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3"
+          class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+          @click="selectedTaskId = t.id"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -407,5 +410,11 @@ const tabs = [
         </p>
       </div>
     </div>
+
+    <TasksTaskDetailDrawer
+      :task-id="selectedTaskId"
+      :workspace-path="workspacePath"
+      @close="selectedTaskId = null"
+    />
   </div>
 </template>

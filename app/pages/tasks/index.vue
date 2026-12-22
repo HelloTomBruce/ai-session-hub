@@ -3,6 +3,7 @@ interface TaskItem {
   id: string
   title: string
   status: string
+  workspacePath?: string
   priority: string
   tags?: string[]
   assignee?: string
@@ -46,6 +47,13 @@ const STATUS_META: Record<string, { label: string, class: string }> = {
 
 const PRIORITY_META: Record<string, string> = { P0: 'text-red-600 dark:text-red-400', P1: 'text-zinc-600 dark:text-zinc-300', P2: 'text-zinc-400 dark:text-zinc-500' }
 
+// 任务详情抽屉
+const selectedTask = ref<{ id: string, workspacePath: string } | null>(null)
+function openDetail(t: TaskItem & { workspacePath?: string }) {
+  if (!t.workspacePath) return
+  selectedTask.value = { id: t.id, workspacePath: t.workspacePath }
+}
+
 function fmt(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 }
@@ -83,7 +91,8 @@ function fmt(iso: string): string {
       <div
         v-for="t in tasks"
         :key="t.id + t.updatedAt"
-        class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3"
+        class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+        @click="openDetail(t)"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
@@ -131,5 +140,11 @@ function fmt(iso: string): string {
         没有匹配的任务——在任何接入的 agent 里用 workspace_task 工具创建即可
       </p>
     </div>
+
+    <TasksTaskDetailDrawer
+      :task-id="selectedTask?.id ?? null"
+      :workspace-path="selectedTask?.workspacePath ?? ''"
+      @close="selectedTask = null"
+    />
   </div>
 </template>

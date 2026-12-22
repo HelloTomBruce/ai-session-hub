@@ -28,7 +28,8 @@ export default defineEventHandler((event) => {
     ...(optionalBool(q.readyOnly, 'readyOnly') === true ? { readyOnly: true } : {}),
     ...(optionalBool(q.includeArchived, 'includeArchived') === false ? { includeArchived: false } : {}),
     limit: requireNumber(q.limit, { field: 'limit', min: 1, max: 500, fallback: 50 }),
-    offset: requireNumber(q.offset, { field: 'offset', min: 0, fallback: 0 })
+    offset: requireNumber(q.offset, { field: 'offset', min: 0, fallback: 0 }),
+    withWorkspace: true
   })
   return { success: true, ...result }
 })

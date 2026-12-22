@@ -395,9 +395,9 @@ function filterTasks(tasks: ScopedTask[], opts: TaskListOptions, claimOwner?: st
 
 export function listTasks(
   scope: { workspacePath?: string, projectId?: string },
-  opts: TaskListOptions & { readyOnlyOwner?: string } = {}
+  opts: TaskListOptions & { readyOnlyOwner?: string, withWorkspace?: boolean } = {}
 ): TaskListResult {
-  const { readyOnlyOwner, ...filters } = opts
+  const { readyOnlyOwner, withWorkspace, ...filters } = opts
   const all = loadScopedTasks(scope)
   const summary: WorkspaceTasksSummary = computeSummary(all)
   const matched = filterTasks(all, filters, readyOnlyOwner)
@@ -409,7 +409,7 @@ export function listTasks(
     : 0
   const page = limit !== null ? matched.slice(offset, offset + limit) : matched.slice(offset)
   return {
-    tasks: page.map(stripScope),
+    tasks: (withWorkspace ? page : page.map(stripScope)) as ProjectTask[],
     summary,
     total: all.length,
     matched: matched.length,
