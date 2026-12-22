@@ -3,8 +3,12 @@ const config = useRuntimeConfig()
 const appVersion = config.public.appVersion as string
 
 const isMcpModalOpen = ref(false)
-const isLlmModalOpen = ref(false)
-const isPluginModalOpen = ref(false)
+const isSettingsModalOpen = ref(false)
+const settingsDefaultTab = ref<'plugins' | 'model' | 'types' | undefined>(undefined)
+const openSettings = (tab?: 'plugins' | 'model' | 'types') => {
+  settingsDefaultTab.value = tab
+  isSettingsModalOpen.value = true
+}
 
 onMounted(() => {
   const onKeyDown = (e: KeyboardEvent) => {
@@ -136,28 +140,16 @@ useHead({
               />
             </button>
 
-            <!-- Plugin Ecosystem Button -->
+            <!-- Unified Settings Button -->
             <UButton
               size="sm"
               variant="ghost"
               color="neutral"
-              icon="i-lucide-blocks"
-              title="管理适配器插件与零代码扩展"
-              @click="isPluginModalOpen = true"
+              icon="i-lucide-settings"
+              title="插件 / 模型 / 记忆类型统一设置"
+              @click="openSettings()"
             >
-              <span class="hidden md:inline text-xs">插件</span>
-            </UButton>
-
-            <!-- LLM Provider Settings Button -->
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-bot"
-              title="配置 AI 诊断与评估大模型 Provider"
-              @click="isLlmModalOpen = true"
-            >
-              <span class="hidden md:inline text-xs">模型配置</span>
+              <span class="hidden md:inline text-xs">设置</span>
             </UButton>
 
             <UColorModeButton />
@@ -181,8 +173,10 @@ useHead({
 
       <!-- Modals -->
       <McpModal v-model:open="isMcpModalOpen" />
-      <PluginSettingsModal v-model:open="isPluginModalOpen" />
-      <LlmSettingsModal v-model:open="isLlmModalOpen" />
+      <SettingsModal
+        v-model:open="isSettingsModalOpen"
+        :default-tab="settingsDefaultTab"
+      />
       <ConfirmDialog />
 
       <!-- Full-Screen Ambient AI Neural Synapse & Aurora Background -->
