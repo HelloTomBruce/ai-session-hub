@@ -316,7 +316,7 @@ export default defineEventHandler(async (_event) => {
 
     const toolCategories = allCategories.filter(c => c.count > 0).sort((a, b) => b.count - a.count)
 
-    // 5. Hotspot Tags from Knowledge Vault
+    // 5. Hotspot Tags（数据源 = 记忆图谱按金库四类型过滤的金库视图）
     const tagMap: Record<string, { count: number, adr: number, gotcha: number, pattern: number, milestone: number }> = {}
     for (const item of vaultItems) {
       if (item.tags && Array.isArray(item.tags)) {

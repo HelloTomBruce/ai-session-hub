@@ -202,7 +202,7 @@ const colorClassMap: Record<string, { bar: string, text: string, bg: string }> =
         class="w-8 h-8 animate-spin mx-auto mb-3 text-blue-500"
       />
       <p class="text-xs font-medium">
-        正在聚合全局会话指标与知识资产...
+        正在聚合全局会话指标与记忆资产...
       </p>
     </div>
 
@@ -319,7 +319,7 @@ const colorClassMap: Record<string, { bar: string, text: string, bg: string }> =
         <!-- Vault Items -->
         <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs">
           <div class="flex items-center justify-between text-zinc-400 mb-2">
-            <span class="text-xs font-medium">知识金库资产</span>
+            <span class="text-xs font-medium">知识资产（记忆图谱）</span>
             <UIcon
               name="i-lucide-gem"
               class="w-4 h-4 text-emerald-500"
@@ -484,7 +484,7 @@ const colorClassMap: Record<string, { bar: string, text: string, bg: string }> =
                 技术避坑与高频热点 (Gotcha & Topic Hotspots)
               </h2>
               <p class="text-[11px] text-zinc-400">
-                从知识金库与历史会话中提炼的高频踩坑与核心架构领域标签
+                从记忆图谱与历史会话中提炼的高频踩坑与核心架构领域标签
               </p>
             </div>
           </div>
@@ -492,7 +492,7 @@ const colorClassMap: Record<string, { bar: string, text: string, bg: string }> =
             to="/knowledge"
             class="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
           >
-            查看知识金库 <UIcon
+            查看知识库 <UIcon
               name="i-lucide-arrow-right"
               class="w-3 h-3"
             />
