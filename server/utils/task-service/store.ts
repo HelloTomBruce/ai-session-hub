@@ -242,6 +242,33 @@ export function getProjectById(id: string): Project | undefined {
   return row ? rowToProject(row) : undefined
 }
 
+/** 更新项目（名称/描述/归档） */
+export function updateProject(
+  id: string,
+  patch: { name?: string, description?: string, status?: 'active' | 'archived' }
+): Project {
+  const conn = db()
+  const row = conn.prepare(`SELECT * FROM projects WHERE id = ?`).get(id) as ProjectRow | undefined
+  if (!row) throw new Error(`Project ${id} not found`)
+  const next: Project = {
+    ...rowToProject(row),
+    ...(patch.name !== undefined ? { name: patch.name } : {}),
+    ...(patch.description !== undefined ? { description: patch.description } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+    updatedAt: nowIso()
+  }
+  conn
+    .prepare(`UPDATE projects SET name = @name, description = @description, status = @status, updated_at = @updated_at WHERE id = @id`)
+    .run({
+      id: next.id,
+      name: next.name,
+      description: next.description ?? '',
+      status: next.status,
+      updated_at: next.updatedAt
+    })
+  return next
+}
+
 export function listProjects(opts?: { includeArchived?: boolean }): Project[] {
   const rows = db()
     .prepare(

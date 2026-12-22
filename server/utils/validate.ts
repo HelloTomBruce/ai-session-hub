@@ -81,6 +81,20 @@ export function requireEntityRefs(value: unknown, rule: { field: string, maxItem
 }
 
 /** 整数（query/body 里的字符串数字也接受） */
+/** 可选字符串数组（元素去空） */
+export function optionalStringArray(value: unknown, rule: { field: string, maxItems?: number }): string[] | undefined {
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return undefined
+  if (!Array.isArray(value)) fail(`${rule.field} 必须是字符串数组`)
+  if (rule.maxItems !== undefined && value.length > rule.maxItems) fail(`${rule.field} 最多 ${rule.maxItems} 项`)
+  return value.map(v => String(v).trim()).filter(Boolean)
+}
+
+/** 必填布尔 */
+export function requireBool(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') fail(`${field} 必须是布尔值`)
+  return value
+}
+
 export function requireInt(value: unknown, rule: IntRule): number {
   const raw = typeof value === 'string' ? value.trim() : value
   if (raw === undefined || raw === null || raw === '') {

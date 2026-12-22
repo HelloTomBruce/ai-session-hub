@@ -10,7 +10,6 @@
  * - 不暴露审批 resolve——批红只能由人经前端完成（审批不能自批）
  */
 import path from 'node:path'
-import { getHubDb } from '../../db'
 import { mcpLogger } from '../../mcp-logger'
 import {
   ClaimConflictError,
@@ -37,6 +36,7 @@ import {
   supersedeDecision,
   updateTask
 } from '../../task-service/store'
+import { getProjectOverview } from '../../task-service/overview'
 import { toTaskSummary } from '../../task-service/task-summary'
 import type { normalizeRunTarget, Project, ProjectTask, TaskStatus } from '../../task-service/types'
 
@@ -46,7 +46,6 @@ const MAX_LIST_LIMIT = 500
 const DEFAULT_LIST_LIMIT = 50
 const DEFAULT_READY_LIMIT = 20
 const DEFAULT_HISTORY_LIMIT = 50
-const OVERVIEW_SESSION_LIMIT = 5
 
 const ACTIONS = [
   'list', 'get_ready_tasks', 'create', 'update', 'conclude', 'claim', 'release',
@@ -133,25 +132,6 @@ function resolveProjectForCreate(args: Record<string, unknown>, workspacePath: s
 
 function taskView(task: ProjectTask, detail?: string): ProjectTask | ReturnType<typeof toTaskSummary> {
   return detail === 'full' ? task : toTaskSummary(task)
-}
-
-/** 项目相关会话：sessions_cache.cwd 前缀匹配 root_path（L3 聚合，动态关联不落外键） */
-function projectSessions(rootPath: string, limit = OVERVIEW_SESSION_LIMIT) {
-  const conn = getHubDb()
-  if (!conn) return { count: 0, recent: [] }
-  const count = (conn.prepare('SELECT COUNT(*) AS n FROM sessions_cache WHERE cwd LIKE ?').get(`${rootPath}%`) as { n: number }).n
-  const recent = conn
-    .prepare('SELECT id, platform, title, updated_at FROM sessions_cache WHERE cwd LIKE ? ORDER BY updated_at DESC LIMIT ?')
-    .all(`${rootPath}%`, limit) as Array<{ id: string, platform: string, title: string, updated_at: number }>
-  return {
-    count,
-    recent: recent.map(s => ({
-      sessionId: s.id,
-      platform: s.platform,
-      title: s.title,
-      updatedAt: new Date(s.updated_at).toISOString()
-    }))
-  }
 }
 
 function parseTasksInput(args: Record<string, unknown>): Array<Record<string, unknown>> | undefined {
@@ -371,27 +351,10 @@ async function dispatch(action: Action, args: Record<string, unknown>): Promise<
     if (scope.projectId) project = getProjectById(scope.projectId)
     else project = getProjectByPath(scope.workspacePath!)
     if (!project) throw new Error('Project not found for the given scope')
-    const { summary } = listTasks({ projectId: project.id }, { limit: 1 })
-    const pending = listTasks({ projectId: project.id }, { hasPendingApproval: true, includeArchived: false })
-    const decisions = listTasks({ projectId: project.id }, { limit: MAX_LIST_LIMIT })
-      .tasks.flatMap(t => (t.decisionLog ?? []).slice(0, 2).map(d => ({ taskId: t.id, ...d })))
-      .slice(0, 5)
-    const sessions = projectSessions(project.rootPath)
-    const report = listTasks({ projectId: project.id }, { limit: MAX_LIST_LIMIT })
-      .tasks.flatMap(t => (t.conclusions ?? []).slice(0, 1).map(c => ({ taskId: t.id, ...c })))
-      .slice(0, 5)
+    const overview = getProjectOverview(project)
     return respond(action, {
-      project: { id: project.id, name: project.name, rootPath: project.rootPath, status: project.status },
-      taskSummary: summary,
-      pendingApprovals: pending.tasks.map(t => ({
-        taskId: t.id,
-        title: t.title,
-        approvals: (t.approvals ?? []).filter(a => a.status === 'pending')
-      })),
-      recentDecisions: decisions,
-      recentConclusions: report,
-      sessions,
-      message: `Project "${project.name}": ${summary.done}/${summary.total} done, ${summary.inProgress} in progress, ${summary.blocked} blocked, ${pending.tasks.length} pending approval(s), ${sessions.count} related session(s).`
+      ...overview,
+      message: `Project "${overview.project.name}": ${overview.taskSummary.done}/${overview.taskSummary.total} done, ${overview.taskSummary.inProgress} in progress, ${overview.taskSummary.blocked} blocked, ${overview.pendingApprovals.length} pending approval(s), ${overview.sessions.count} related session(s).`
     })
   }
 
