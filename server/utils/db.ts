@@ -127,6 +127,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 11) migrateV11(db)
   if (currentVersion < 12) migrateV12(db)
   if (currentVersion < 13) migrateV13(db)
+  if (currentVersion < 14) migrateV14(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -162,6 +163,24 @@ function dropPrescriptionsV8(db: Database.Database): void {
     db.exec('DROP TABLE IF EXISTS prescriptions')
   } catch (err) {
     logger.error('[DB] Failed to drop prescriptions table:', err)
+  }
+}
+
+/**
+ * v14：退役遗留知识金库表（TASK-010 统一后的收尾）。知识金库已只是记忆图谱
+ * 的金库四类型视图，本地残留的 knowledge_vault 表及索引在此幂等 DROP
+ * （真实数据已由一次性迁移脚本入库后移除该脚本）。
+ */
+function migrateV14(db: Database.Database): void {
+  try {
+    db.exec(`
+      DROP INDEX IF EXISTS idx_knowledge_type;
+      DROP INDEX IF EXISTS idx_knowledge_session;
+      DROP INDEX IF EXISTS idx_knowledge_updated;
+      DROP TABLE IF EXISTS knowledge_vault;
+    `)
+  } catch (err) {
+    logger.error('[DB] Failed to migrate v14 (drop knowledge_vault):', err)
   }
 }
 

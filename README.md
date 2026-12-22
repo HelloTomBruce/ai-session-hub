@@ -48,7 +48,7 @@
 
 ### 3. 🧠 跨工具记忆图谱与知识沉淀 (Memory Graph)
 - **本地 SQLite 记忆图谱**：`memories`（标题、摘要、正文、标签、实体 JSON 列、置信度、状态、来源溯源）+ `memory_edges`（SUPERSEDES 演进链）+ `memory_embeddings`（可选向量）。schema v13 起运行时不再依赖 Grafeo。
-- **四种知识类型**：ADR / Gotcha / Pattern / Milestone。知识库（Knowledge Vault）与记忆图谱已统一，旧 `knowledge_vault` 表保持只读冻结归档。
+- **四种知识类型**：ADR / Gotcha / Pattern / Milestone。知识库（Knowledge Vault）与记忆图谱已统一，金库视图只是记忆图谱按四种类型的过滤；遗留 `knowledge_vault` 表已在 schema v14 退役（DROP）。
 - **draft-first 质量门**：自动收割 / LLM 抽取默认产出 `draft` 草稿，不进召回池；在「记忆」页人工确认后才晋升 `confirmed` 并进入召回。草稿不得降级覆盖已确认记忆。
 - **置信度与去重**：置信度由内容密度 + 硬证据（代码片段 / 会话溯源）推导——空壳封顶 60，无硬证据封顶 88，90+ 需硬证据；同源会话 / 同标题 / 语义近似去重，内容演进自动建 `SUPERSEDES` 链并让旧版退出召回。
 - **来源溯源**：`sourceMeta.sessionId/platform` 绑定来源会话；内置存量溯源回填脚本。`PUT /api/memory/:id` 支持按 id 原地更新（迁移 / 回填 / 置信度校准脚本使用，绕过自动去重，避免同会话多条记忆互相覆盖）。
@@ -284,22 +284,18 @@ session-hub          # 启动服务，默认 http://127.0.0.1:3877（仅本机�
 node --import tsx scripts/migrate-grafeo-to-sqlite.ts        # dry-run 报告
 APPLY=1 node --import tsx scripts/migrate-grafeo-to-sqlite.ts
 
-# 2) 遗留知识金库 knowledge_vault → 记忆图谱（APPLY 需服务运行）
-node --import tsx scripts/migrate-knowledge-vault.ts         # dry-run 映射报告（零写入）
-APPLY=1 node --import tsx scripts/migrate-knowledge-vault.ts
-
-# 3) 存量记忆置信度校准（APPLY 需服务运行）
+# 2) 存量记忆置信度校准（APPLY 需服务运行）
 node --import tsx scripts/recalibrate-confidence.ts          # dry-run 分布报告
 APPLY=1 node --import tsx scripts/recalibrate-confidence.ts
 
-# 4) 存量记忆溯源回填（标题反查候选会话，人工确认后按映射回写）
+# 3) 存量记忆溯源回填（标题反查候选会话，人工确认后按映射回写）
 node --import tsx scripts/backfill-source-meta.ts            # dry-run 候选报告
 PAIRS=pairs.json node --import tsx scripts/backfill-source-meta.ts
 ```
 
 - 所有脚本遵守 `HUB_HOME`；`APPLY=1` 的写入走运行中服务的 `PUT /api/memory/:id`（按 id 原地写入，绕过去重，避免同会话多条记忆互相覆盖）；dry-run 不发送写请求。
 - `scripts/migrate-grafeo-to-sqlite.ts` 依赖 `@grafeo-db/js`（仅作为 devDependency 供归档迁移读取；运行时发布包不包含它）。
-- 迁移 / 校准前建议先备份 `~/.session-hub/session-hub.db`；旧 `memory.grafeo` 与 `knowledge_vault` 表保留为只读归档。
+- 迁移 / 校准前建议先备份 `~/.session-hub/session-hub.db`；旧 `memory.grafeo` 保留为只读归档，遗留 `knowledge_vault` 表已在 schema v14 由迁移机制自动 DROP（存量金库数据此前已统一迁入记忆图谱）。
 
 ### 测试与质量门禁
 
@@ -358,11 +354,11 @@ MCP 客户端带令牌的配置示例：
 
 ### 数据目录 `HUB_HOME`
 
-- 默认数据目录为 `~/.session-hub`，核心是单个 SQLite 数据库 `session-hub.db`（schema v13）：
+- 默认数据目录为 `~/.session-hub`，核心是单个 SQLite 数据库 `session-hub.db`（schema v14）：
   - `sessions_cache` / `messages_cache` / `fts_messages`：会话缓存与全文索引（FTS5）
   - `memories` / `memory_edges` / `memory_embeddings`：记忆图谱（实体折叠为 JSON 列）、SUPERSEDES 演进边与可选向量索引
   - 诊断报告、评估记录、标签与同步记录等运行数据
-- `plugins/` 存放声明式插件配置；**旧 Grafeo 数据 `memory.grafeo` 仅作历史归档**（运行时不依赖，可用迁移脚本导入）；`knowledge_vault` 遗留表保持只读冻结归档。
+- `plugins/` 存放声明式插件配置；**旧 Grafeo 数据 `memory.grafeo` 仅作历史归档**（运行时不依赖，可用迁移脚本导入）；遗留 `knowledge_vault` 表已在 schema v14 退役。
 - 用 `HUB_HOME` 覆盖数据目录即可与日常数据隔离，测试与演示场景推荐指向临时目录（必须写绝对路径，不支持 `~` 展开）：
 
 ```bash

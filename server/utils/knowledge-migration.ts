@@ -6,54 +6,20 @@ import type { MemoryGraphItem } from './memory-types'
 /**
  * 知识金库 → 记忆图谱统一（TASK-010）。
  *
- * 写入侧早已统一（capture_manual / 评估提炼都走 saveMemoryWithDedup 进 SQLite 记忆图谱），
- * knowledge_vault SQLite 表是只读冻结的遗留库（无任何写入方）。本模块提供：
- *   1. listVaultItems / getVaultItem / deleteVaultItem —— 遗留消费方（knowledge 页、
- *      MCP 工具、insights）的 drop-in 门面，数据源切到记忆图谱按金库四类型过滤，
- *      页面 / MCP / insights 零感知切换（返回 KnowledgeItem 同形状）
- *   2. knowledgeRowToMemory / memoryToKnowledgeItem —— 迁移脚本与形状映射；
- *      结构化字段（背景/决策/后果）以稳定小节标记（### 背景/### 决策/### 后果）
- *      组合进正文并可无损拆回，rawMarkdown 原样保留
- * 遗留 knowledge_vault 表在迁移完成后作为冻结归档保留（export 兼容）。
+ * 写入侧早已统一（capture_manual / 评估提炼都走 saveMemoryWithDedup 进 SQLite 记忆图谱）。
+ * 本模块是「知识金库」视角的只读门面：数据源 = 记忆图谱按金库四类型
+ * （ADR / Gotcha / Pattern / Milestone）过滤，页面 / MCP / insights 零感知
+ * （返回 KnowledgeItem 同形状，结构化字段以稳定小节标记
+ * （### 背景/### 决策/### 后果）组合进正文并可无损拆回）。
+ * 遗留 knowledge_vault 表已在 schema v14 退役（数据迁移完成后 DROP）。
  */
 
 export const VAULT_MEMORY_TYPES = ['ADR', 'Gotcha', 'Pattern', 'Milestone']
-
-/** knowledge_vault 表行形状（迁移脚本只读使用） */
-export interface VaultRow {
-  id: string
-  session_id?: string | null
-  platform?: string | null
-  type?: string | null
-  title?: string | null
-  context?: string | null
-  decision?: string | null
-  consequence?: string | null
-  tags?: string | null
-  score?: number | null
-  grade?: string | null
-  source_cwd?: string | null
-  raw_markdown?: string | null
-  created_at?: number | null
-  updated_at?: number | null
-}
 
 const SECTION_BG = '### 背景'
 const SECTION_DECISION = '### 决策'
 const SECTION_CONS = '### 后果'
 const SECTION_RAW = '### 原始记录'
-
-/** 结构化字段组合为带稳定小节标记的正文（可被 splitKnowledgeContent 无损拆回） */
-export function composeKnowledgeContent(
-  context?: string | null,
-  decision?: string | null,
-  consequence?: string | null,
-  rawMarkdown?: string | null
-): string {
-  let out = `${SECTION_BG}\n${context || '（未记录）'}\n\n${SECTION_DECISION}\n${decision || '（未记录）'}\n\n${SECTION_CONS}\n${consequence || '（未记录）'}`
-  if (rawMarkdown?.trim()) out += `\n\n${SECTION_RAW}\n${rawMarkdown}`
-  return out
-}
 
 /** 按稳定小节标记拆回结构化字段；未知小节内容归入 rawMarkdown */
 export function splitKnowledgeContent(content: string): {
@@ -100,38 +66,6 @@ export function splitKnowledgeContent(content: string): {
     decision: join('决策'),
     consequence: join('后果'),
     rawMarkdown: raw.join('\n').trim()
-  }
-}
-
-/** 遗留金库行 → 记忆节点（迁移脚本用；confidence 交由 saveMemory 密度推导，基于遗留 score 显式分） */
-export function knowledgeRowToMemory(row: VaultRow): Partial<MemoryGraphItem> & { title: string, content: string } {
-  let tags: string[] = []
-  if (row.tags) {
-    try {
-      tags = JSON.parse(row.tags) as string[]
-    } catch {
-      tags = []
-    }
-  }
-  return {
-    id: `vault-${row.id}`,
-    title: row.title || '未命名知识条目',
-    type: canonicalMemoryType(row.type || 'adr'),
-    summary: (row.decision || row.title || '').slice(0, 120),
-    content: composeKnowledgeContent(row.context, row.decision, row.consequence, row.raw_markdown),
-    tags,
-    // 遗留评估分作为显式置信度传入：saveMemory 侧密度顶棚会自动约束薄内容
-    confidence: row.score ?? undefined,
-    sourceMeta: {
-      platform: row.platform || undefined,
-      sessionId: row.session_id || undefined,
-      score: row.score ?? undefined,
-      grade: row.grade || undefined,
-      extra: { vaultId: row.id, vaultOrigin: 'knowledge-vault' }
-    },
-    status: 'confirmed',
-    createdAt: row.created_at || undefined,
-    updatedAt: row.updated_at || undefined
   }
 }
 

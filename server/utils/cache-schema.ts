@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 13
+export const SCHEMA_VERSION = 14
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -81,28 +81,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_messages USING fts5(
   tokenize='unicode61'
 );
 
--- 知识资产库 (Knowledge Vault / ADRs / Gotchas / Patterns)
-CREATE TABLE IF NOT EXISTS knowledge_vault (
-  id TEXT PRIMARY KEY,
-  session_id TEXT,
-  platform TEXT NOT NULL,
-  type TEXT NOT NULL,                -- 'ADR' | 'Gotcha' | 'Pattern' | 'Milestone'
-  title TEXT NOT NULL,
-  context TEXT DEFAULT '',
-  decision TEXT DEFAULT '',
-  consequence TEXT DEFAULT '',
-  tags TEXT DEFAULT '[]',
-  score INTEGER DEFAULT 0,
-  grade TEXT DEFAULT 'A',
-  source_cwd TEXT DEFAULT '',
-  raw_markdown TEXT DEFAULT '',
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_knowledge_type ON knowledge_vault(type);
-CREATE INDEX IF NOT EXISTS idx_knowledge_session ON knowledge_vault(session_id);
-CREATE INDEX IF NOT EXISTS idx_knowledge_updated ON knowledge_vault(updated_at);
+-- （v14 起移除 knowledge_vault 表：TASK-010 统一后知识金库只是记忆图谱的
+--    金库四类型视图（ADR/Gotcha/Pattern/Milestone），遗留表由 migrateV14 幂等 DROP）
 
 -- 会话量化评估缓存 (Session Evaluations Cache)
 CREATE TABLE IF NOT EXISTS session_evaluations (

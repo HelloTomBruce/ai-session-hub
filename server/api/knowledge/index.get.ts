@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   const limit = query.limit ? parseInt(String(query.limit), 10) : 50
   const offset = query.offset ? parseInt(String(query.offset), 10) : 0
 
-  // TASK-010：数据源切到记忆图谱（金库四类型过滤），遗留 knowledge_vault 冻结归档
+  // TASK-010：数据源切到记忆图谱（金库四类型过滤），遗留 knowledge_vault 表已在 schema v14 退役
   const result = await listVaultItems({
     type,
     tag,
