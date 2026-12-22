@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 15
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -190,6 +190,42 @@ CREATE TABLE IF NOT EXISTS memory_embeddings (
   vec BLOB,
   updated_at INTEGER NOT NULL DEFAULT 0
 );
+
+-- 记忆类型元数据（TASK-024）：预设 + 自定义统一管理。
+-- memories.type 本身保持开放字符串（无外键），type_defs 只承载展示元数据
+-- （中文标签/图标/颜色）与管理语义（is_preset 不可删、merge 归并）。
+CREATE TABLE IF NOT EXISTS type_defs (
+  name TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'i-lucide-tag',
+  color TEXT NOT NULL DEFAULT 'zinc',
+  is_preset INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+-- 预设类型种子：INSERT OR IGNORE 幂等，用户对预设元数据的修改不被覆盖。
+-- color 用 Tailwind 调色板名（前端负责映射为具体 class）。
+-- 建在 CREATE_SCHEMA_SQL 里而非 migrate()：全新库走 init 直接建表路径，不经 migrate()。
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('ADR', '架构决策 (ADR)', 'i-lucide-shield-check', 'blue', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Gotcha', '避坑指南 (Gotcha)', 'i-lucide-alert-triangle', 'amber', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('BestPractice', '最佳实践 (BestPractice)', 'i-lucide-award', 'emerald', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Pattern', '设计范式 (Pattern)', 'i-lucide-box', 'purple', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Workflow', '工作流 (Workflow)', 'i-lucide-git-merge', 'indigo', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Milestone', '里程碑 (Milestone)', 'i-lucide-flag', 'teal', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Config', '配置环境 (Config)', 'i-lucide-settings', 'cyan', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Security', '安全规约 (Security)', 'i-lucide-lock', 'rose', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('Performance', '性能调优 (Performance)', 'i-lucide-zap', 'pink', 1, 0);
+INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
+  VALUES ('ApiSpec', '接口契约 (ApiSpec)', 'i-lucide-code-2', 'indigo', 1, 0);
 `.trim()
 
 // 插入/更新 FTS 索引

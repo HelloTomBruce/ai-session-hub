@@ -33,6 +33,9 @@ const { data: graphDataRes, refresh: refreshGraph } = await useFetch('/api/memor
 // 获取知识图谱元数据（动态类型与项目列表）
 const { data: metaData, refresh: refreshMeta } = await useFetch('/api/memory/meta')
 
+// 记忆类型元数据（预设 + 自定义统一管理，见 type-service / TASK-024）
+const { typeMetaMap } = useMemoryTypes()
+
 // 获取自动收割流水线状态
 const { data: harvestData, refresh: refreshHarvest } = await useFetch('/api/memory/auto-harvest')
 const isHarvesting = ref(false)
@@ -88,18 +91,7 @@ const allProjects = computed(() => {
   return Array.from(pSet)
 })
 
-// 预设类型的展示图标与颜色映射
-const presetMetaMap: Record<string, { label: string, icon: string, color: string }> = {
-  ADR: { label: '架构决策 (ADR)', icon: 'i-lucide-shield-check', color: 'blue' },
-  Gotcha: { label: '避坑指南 (Gotcha)', icon: 'i-lucide-alert-triangle', color: 'amber' },
-  BestPractice: { label: '最佳实践 (BestPractice)', icon: 'i-lucide-award', color: 'emerald' },
-  Pattern: { label: '设计范式 (Pattern)', icon: 'i-lucide-box', color: 'purple' },
-  Workflow: { label: '工作流 (Workflow)', icon: 'i-lucide-git-merge', color: 'indigo' },
-  Config: { label: '配置环境 (Config)', icon: 'i-lucide-settings', color: 'cyan' },
-  Security: { label: '安全规约 (Security)', icon: 'i-lucide-lock', color: 'rose' },
-  Performance: { label: '性能调优 (Performance)', icon: 'i-lucide-zap', color: 'pink' },
-  ApiSpec: { label: '接口契约 (ApiSpec)', icon: 'i-lucide-code-2', color: 'indigo' }
-}
+// 类型元数据（label/icon）统一来自 /api/memory/types（预设 + 自定义），见 useMemoryTypes
 
 // 动态类型过滤列表（包含预设与数据库中已存在的所有自定义类型）
 const typeFilters = computed(() => {
@@ -109,9 +101,9 @@ const typeFilters = computed(() => {
   ]
 
   for (const t of dbTypes) {
-    const meta = presetMetaMap[t.name]
+    const meta = typeMetaMap.value[t.name]
     filterList.push({
-      label: meta ? meta.label : t.name,
+      label: meta?.label || t.name,
       value: t.name,
       icon: meta?.icon || 'i-lucide-tag',
       count: t.count

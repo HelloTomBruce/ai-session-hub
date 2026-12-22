@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MemoryGraphItem, PresetMemoryType } from '../../server/utils/memory-types'
+import type { MemoryGraphItem } from '../../server/utils/memory-types'
 import type { SessionMessage, UnifiedSession } from '../../server/utils/types'
 
 const props = defineProps<{
@@ -26,16 +26,10 @@ const isSaving = ref(false)
 const extractedData = ref<Partial<MemoryGraphItem> | null>(null)
 
 // 预设类型列表
-const presetTypes: Array<{ label: string, value: PresetMemoryType, icon: string, color: string }> = [
-  { label: '架构决策 (ADR)', value: 'ADR', icon: 'i-lucide-shield-check', color: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800' },
-  { label: '避坑指南 (Gotcha)', value: 'Gotcha', icon: 'i-lucide-alert-triangle', color: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800' },
-  { label: '最佳实践 (BestPractice)', value: 'BestPractice', icon: 'i-lucide-award', color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' },
-  { label: '设计范式 (Pattern)', value: 'Pattern', icon: 'i-lucide-box', color: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-800' },
-  { label: '工作流 (Workflow)', value: 'Workflow', icon: 'i-lucide-git-merge', color: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800' },
-  { label: '配置环境 (Config)', value: 'Config', icon: 'i-lucide-settings', color: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-200 dark:border-cyan-800' },
-  { label: '性能调优 (Performance)', value: 'Performance', icon: 'i-lucide-zap', color: 'bg-pink-500/10 text-pink-600 dark:text-pink-400 border-pink-200 dark:border-pink-800' },
-  { label: '安全规约 (Security)', value: 'Security', icon: 'i-lucide-lock', color: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800' }
-]
+// 类型清单统一来自 /api/memory/types（预设 + 自定义），不再硬编码预设表
+const { types: memoryTypes } = useMemoryTypes()
+
+const typeOptions = computed(() => memoryTypes.value.map(t => ({ label: t.label, value: t.name })))
 
 // 临时输入框
 const newTechInput = ref('')
@@ -424,7 +418,7 @@ async function saveToGraph() {
                   class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-medium"
                 >
                   <option
-                    v-for="pt in presetTypes"
+                    v-for="pt in typeOptions"
                     :key="pt.value"
                     :value="pt.value"
                   >

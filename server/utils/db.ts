@@ -128,6 +128,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 12) migrateV12(db)
   if (currentVersion < 13) migrateV13(db)
   if (currentVersion < 14) migrateV14(db)
+  if (currentVersion < 15) migrateV15(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -164,6 +165,15 @@ function dropPrescriptionsV8(db: Database.Database): void {
   } catch (err) {
     logger.error('[DB] Failed to drop prescriptions table:', err)
   }
+}
+
+/**
+ * v15：记忆类型元数据表（TASK-024）。type_defs 建表与预设种子都在
+ * CREATE_SCHEMA_SQL 内（INSERT OR IGNORE 幂等，init 与 migrate 两条路径都覆盖），
+ * 此处仅确保版本戳推进。
+ */
+function migrateV15(db: Database.Database): void {
+  void db
 }
 
 /**
