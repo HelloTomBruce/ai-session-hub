@@ -1,0 +1,411 @@
+<script setup lang="ts">
+interface TaskItem {
+  id: string
+  title: string
+  description?: string
+  status: string
+  priority: string
+  tags?: string[]
+  assignee?: string
+  dependsOn?: string[]
+  updatedAt: string
+  claim?: { owner: string, leaseUntil: string }
+  conclusions?: Array<{ id: string, summary: string, deliverables?: string[], insights?: string[], completedAt: string, source?: string }>
+  decisionLog?: Array<{ id: string, title: string, rationale: string, actor?: string, supersededBy?: string, decidedAt: string }>
+  approvals?: Array<{ id: string, title: string, detail?: string, status: string, options: Array<{ id: string, label: string }> }>
+}
+
+interface Overview {
+  project: { id: string, name: string, rootPath: string, status: string, description?: string }
+  taskSummary: { total: number, todo: number, inProgress: number, review: number, done: number, blocked: number, archived: number }
+  pendingApprovals: Array<{ taskId: string, taskTitle: string, approvals: Array<{ id: string, title: string, detail?: string, options: Array<{ id: string, label: string }> }> }>
+  recentDecisions: Array<{ taskId: string, taskTitle: string, id: string, title: string, rationale: string, actor?: string, supersededBy?: string, decidedAt: string }>
+  recentConclusions: Array<{ taskId: string, taskTitle: string, id: string, summary: string, deliverables?: string[], insights?: string[], completedAt: string, source?: string }>
+  sessions: { count: number, recent: Array<{ sessionId: string, platform: string, title: string, updatedAt: string }> }
+  recentActivity: Array<{ taskId: string, taskTitle: string, field: string, at: string, from: string, to: string }>
+}
+
+const route = useRoute()
+const projectId = route.params.id as string
+const toast = useToast()
+const { confirm } = useConfirm()
+
+const { data: overviewRes, refresh: refreshOverview } = await useFetch<{ success: boolean, overview: Overview }>(`/api/projects/${projectId}/overview`)
+const overview = computed(() => overviewRes.value?.overview)
+
+const statusFilter = ref('all')
+const statusOptions = [
+  { label: '全部', value: 'all' },
+  { label: '待办', value: 'todo' },
+  { label: '进行中', value: 'in_progress' },
+  { label: '审查', value: 'review' },
+  { label: '阻塞', value: 'blocked' },
+  { label: '完成', value: 'done' },
+  { label: '已归档', value: 'archived' }
+]
+
+const { data: tasksRes, refresh: refreshTasks } = await useFetch<{ success: boolean, tasks: TaskItem[] }>('/api/tasks', {
+  query: computed(() => ({
+    projectId,
+    ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
+    includeArchived: 'false'
+  }))
+})
+const tasks = computed(() => tasksRes.value?.tasks ?? [])
+
+const STATUS_META: Record<string, { label: string, class: string }> = {
+  todo: { label: '待办', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300' },
+  in_progress: { label: '进行中', class: 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300' },
+  review: { label: '审查', class: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300' },
+  blocked: { label: '阻塞', class: 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300' },
+  done: { label: '完成', class: 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
+  archived: { label: '归档', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500' }
+}
+
+const PRIORITY_META: Record<string, string> = { P0: 'text-red-600 dark:text-red-400', P1: 'text-zinc-600 dark:text-zinc-300', P2: 'text-zinc-400 dark:text-zinc-500' }
+
+function fmt(iso: string): string {
+  return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+function refreshAll() {
+  refreshOverview()
+  refreshTasks()
+}
+
+// ---- 批红 ----
+const resolvingId = ref('')
+const resolveNote = ref('')
+
+async function resolveApproval(ws: string, taskId: string, approvalId: string, optionId: string | undefined, approved: boolean) {
+  if (!approved) {
+    const ok = await confirm({ title: '驳回审批', description: '确认驳回该审批请求？任务将保持阻塞等待 agent 重新规划。' })
+    if (!ok) return
+  }
+  resolvingId.value = approvalId
+  try {
+    await $fetch(`/api/tasks/${taskId}/approval/${approvalId}/resolve`, {
+      method: 'POST',
+      query: { workspacePath: ws },
+      body: { approved, optionId, note: resolveNote.value.trim() || undefined, actor: 'human' }
+    })
+    toast.add({ title: approved ? '已批准' : '已驳回', color: approved ? 'success' : 'neutral' })
+    resolveNote.value = ''
+    refreshAll()
+  } catch (err) {
+    toast.add({ title: '批红失败', description: err instanceof Error ? err.message : String(err), color: 'error' })
+  } finally {
+    resolvingId.value = ''
+  }
+}
+
+// 项目工作区路径（批红接口需要）
+const workspacePath = computed(() => overview.value?.project.rootPath ?? '')
+
+const tab = ref('tasks')
+const tabs = [
+  { label: '任务', value: 'tasks', icon: 'i-lucide-kanban' },
+  { label: '批红审批', value: 'approvals', icon: 'i-lucide-stamp' },
+  { label: '决策与结论', value: 'decisions', icon: 'i-lucide-gavel' },
+  { label: '相关会话', value: 'sessions', icon: 'i-lucide-messages-square' }
+]
+</script>
+
+<template>
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div
+      v-if="overview"
+      class="mb-6"
+    >
+      <div class="flex items-center justify-between">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-folder"
+              class="w-5 h-5 text-zinc-400"
+            />
+            <h1 class="text-xl font-bold text-zinc-900 dark:text-zinc-100 truncate">
+              {{ overview.project.name }}
+            </h1>
+            <UBadge
+              v-if="overview.project.status === 'archived'"
+              color="neutral"
+              variant="subtle"
+              size="xs"
+            >
+              已归档
+            </UBadge>
+          </div>
+          <p
+            class="text-xs text-zinc-500 dark:text-zinc-400 mt-1"
+            :title="overview.project.rootPath"
+          >
+            {{ overview.project.rootPath }}
+          </p>
+        </div>
+        <div class="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+          <span>{{ overview.taskSummary.done }}/{{ overview.taskSummary.total }} 完成</span>
+          <UBadge
+            v-if="overview.pendingApprovals.length > 0"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            {{ overview.pendingApprovals.length }} 待批红
+          </UBadge>
+        </div>
+      </div>
+
+      <div class="mt-4 flex flex-wrap gap-1.5 text-[11px]">
+        <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">待办 {{ overview.taskSummary.todo }}</span>
+        <span class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">进行中 {{ overview.taskSummary.inProgress }}</span>
+        <span class="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">审查 {{ overview.taskSummary.review }}</span>
+        <span class="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300">阻塞 {{ overview.taskSummary.blocked }}</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">完成 {{ overview.taskSummary.done }}</span>
+        <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500">归档 {{ overview.taskSummary.archived }}</span>
+      </div>
+    </div>
+
+    <UTabs
+      v-model="tab"
+      :items="tabs"
+      variant="pill"
+      class="mb-4"
+    />
+
+    <!-- 任务 -->
+    <div v-if="tab === 'tasks'">
+      <div class="flex items-center gap-2 mb-3">
+        <USelect
+          v-model="statusFilter"
+          :items="statusOptions"
+          size="xs"
+          class="w-32"
+        />
+        <span class="text-xs text-zinc-400">{{ tasks.length }} 个任务</span>
+      </div>
+      <div class="space-y-2">
+        <div
+          v-for="t in tasks"
+          :key="t.id"
+          class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-mono text-xs text-zinc-400">{{ t.id }}</span>
+                <span
+                  class="px-1.5 py-0.5 rounded text-[11px] font-medium"
+                  :class="STATUS_META[t.status]?.class"
+                >{{ STATUS_META[t.status]?.label ?? t.status }}</span>
+                <span
+                  class="text-[11px] font-semibold"
+                  :class="PRIORITY_META[t.priority]"
+                >{{ t.priority }}</span>
+                <span
+                  v-for="tag in t.tags"
+                  :key="tag"
+                  class="text-[11px] text-zinc-400"
+                >#{{ tag }}</span>
+              </div>
+              <p class="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                {{ t.title }}
+              </p>
+              <div
+                v-if="t.claim"
+                class="mt-1 text-[11px] text-zinc-400"
+              >
+                {{ t.claim.owner }} 认领中 · 租约至 {{ fmt(t.claim.leaseUntil) }}
+              </div>
+              <div
+                v-if="(t.decisionLog?.length ?? 0) > 0"
+                class="mt-1 text-[11px] text-zinc-400"
+              >
+                {{ t.decisionLog!.length }} 条决策 · {{ t.conclusions?.length ?? 0 }} 条结论
+              </div>
+            </div>
+            <div class="text-[11px] text-zinc-400 whitespace-nowrap">
+              {{ fmt(t.updatedAt) }}
+            </div>
+          </div>
+        </div>
+        <p
+          v-if="tasks.length === 0"
+          class="text-center text-sm text-zinc-400 py-10"
+        >
+          没有任务
+        </p>
+      </div>
+    </div>
+
+    <!-- 批红审批 -->
+    <div v-else-if="tab === 'approvals'">
+      <div
+        v-if="overview && overview.pendingApprovals.length === 0"
+        class="text-center text-sm text-zinc-400 py-10"
+      >
+        没有待批红的审批
+      </div>
+      <div class="space-y-3">
+        <div
+          v-for="pa in overview?.pendingApprovals ?? []"
+          :key="pa.taskId + pa.approvals[0]?.id"
+          class="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/30 p-4"
+        >
+          <div class="flex items-center gap-2 mb-2">
+            <UIcon
+              name="i-lucide-stamp"
+              class="w-4 h-4 text-amber-600 dark:text-amber-400"
+            />
+            <span class="font-mono text-xs text-zinc-400">{{ pa.taskId }}</span>
+            <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ pa.approvals[0]?.title }}</span>
+          </div>
+          <p
+            v-if="pa.approvals[0]?.detail"
+            class="text-xs text-zinc-500 dark:text-zinc-400 mb-3 whitespace-pre-wrap"
+          >
+            {{ pa.approvals[0]!.detail }}
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              v-for="opt in pa.approvals[0]?.options ?? []"
+              :key="opt.id"
+              size="xs"
+              :variant="opt.id === 'opt-1' ? 'solid' : 'subtle'"
+              :loading="resolvingId === pa.approvals[0]?.id"
+              @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, opt.id, true)"
+            >
+              批准：{{ opt.label }}
+            </UButton>
+            <UButton
+              size="xs"
+              color="error"
+              variant="ghost"
+              @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, undefined, false)"
+            >
+              驳回
+            </UButton>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 决策与结论 -->
+    <div
+      v-else-if="tab === 'decisions'"
+      class="grid grid-cols-1 lg:grid-cols-2 gap-6"
+    >
+      <div>
+        <h3 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-3">
+          最近决策
+        </h3>
+        <div class="space-y-2">
+          <div
+            v-for="d in overview?.recentDecisions ?? []"
+            :key="d.id"
+            class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3"
+            :class="d.supersededBy ? 'opacity-50' : ''"
+          >
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-[11px] text-zinc-400">{{ d.id }}</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ d.title }}</span>
+              <UBadge
+                v-if="d.supersededBy"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                已被 {{ d.supersededBy }} 取代
+              </UBadge>
+            </div>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-3">
+              {{ d.rationale }}
+            </p>
+            <p class="text-[11px] text-zinc-400 mt-1">
+              {{ d.taskTitle }} · {{ d.actor || '' }} · {{ fmt(d.decidedAt) }}
+            </p>
+          </div>
+          <p
+            v-if="(overview?.recentDecisions?.length ?? 0) === 0"
+            class="text-center text-sm text-zinc-400 py-6"
+          >
+            暂无决策记录
+          </p>
+        </div>
+      </div>
+      <div>
+        <h3 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-3">
+          最近结论
+        </h3>
+        <div class="space-y-2">
+          <div
+            v-for="c in overview?.recentConclusions ?? []"
+            :key="c.id"
+            class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3"
+          >
+            <div class="flex items-center gap-2">
+              <UBadge
+                :color="c.source === 'engine' ? 'warning' : 'neutral'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ c.source || 'agent' }}
+              </UBadge>
+              <span class="text-sm text-zinc-900 dark:text-zinc-100">{{ c.summary }}</span>
+            </div>
+            <div
+              v-if="c.deliverables?.length"
+              class="mt-1 text-[11px] text-zinc-400"
+            >
+              交付: {{ c.deliverables.join(', ') }}
+            </div>
+            <p class="text-[11px] text-zinc-400 mt-1">
+              {{ c.taskTitle }} · {{ fmt(c.completedAt) }}
+            </p>
+          </div>
+          <p
+            v-if="(overview?.recentConclusions?.length ?? 0) === 0"
+            class="text-center text-sm text-zinc-400 py-6"
+          >
+            暂无执行结论
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 相关会话 -->
+    <div v-else-if="tab === 'sessions'">
+      <p class="text-xs text-zinc-400 mb-3">
+        按项目根目录动态关联的所有工具会话（共 {{ overview?.sessions.count ?? 0 }} 个，展示最近 {{ overview?.sessions.recent?.length ?? 0 }} 条）
+      </p>
+      <div class="space-y-2">
+        <NuxtLink
+          v-for="s in overview?.sessions.recent ?? []"
+          :key="s.sessionId"
+          :to="`/sessions/${s.sessionId}?cli=${s.platform}`"
+          class="block rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <UBadge
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >{{ s.platform }}</UBadge>
+                <span class="text-sm text-zinc-900 dark:text-zinc-100 truncate">{{ s.title || s.sessionId }}</span>
+              </div>
+            </div>
+            <span class="text-[11px] text-zinc-400 whitespace-nowrap">{{ fmt(s.updatedAt) }}</span>
+          </div>
+        </NuxtLink>
+        <p
+          v-if="(overview?.sessions.recent?.length ?? 0) === 0"
+          class="text-center text-sm text-zinc-400 py-10"
+        >
+          还没有该目录下的会话记录
+        </p>
+      </div>
+    </div>
+  </div>
+</template>

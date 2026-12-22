@@ -9,12 +9,12 @@ export default defineEventHandler((event) => {
   const q = getQuery(event)
   const projectId = optionalString(q.projectId, { field: 'projectId', max: 100 })
   const workspacePath = optionalString(q.workspacePath, { field: 'workspacePath', max: 500 })
-  if (!projectId && !workspacePath) {
-    throw createError({ statusCode: 400, statusMessage: 'workspacePath 或 projectId 必传其一' })
-  }
+  // 不传 scope = 全局跨项目列表（全局任务板用）
   const scope = projectId
     ? { projectId }
-    : { workspacePath: requireStringScope(workspacePath) }
+    : workspacePath
+      ? { workspacePath: workspacePath!.replace(/\/+$/, '') }
+      : {}
   const statuses = optionalString(q.statuses, { field: 'statuses', max: 100 })
     ?.split(',').map(s => s.trim()).filter(s => STATUSES.includes(s)) as TaskStatus[] | undefined
   const result = listTasks(scope, {
@@ -32,7 +32,3 @@ export default defineEventHandler((event) => {
   })
   return { success: true, ...result }
 })
-
-function requireStringScope(v: string | undefined): string {
-  return v!.replace(/\/+$/, '')
-}

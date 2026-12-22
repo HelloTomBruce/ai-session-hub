@@ -121,6 +121,30 @@ useHead({
                   class="whitespace-nowrap px-2.5"
                 >洞察</UButton>
               </NuxtLink>
+              <NuxtLink
+                to="/projects"
+                class="flex-shrink-0"
+              >
+                <UButton
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  icon="i-lucide-folder-kanban"
+                  class="whitespace-nowrap px-2.5"
+                >项目</UButton>
+              </NuxtLink>
+              <NuxtLink
+                to="/tasks"
+                class="flex-shrink-0"
+              >
+                <UButton
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  icon="i-lucide-square-kanban"
+                  class="whitespace-nowrap px-2.5"
+                >任务</UButton>
+              </NuxtLink>
             </nav>
           </div>
 
