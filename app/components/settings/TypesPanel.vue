@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { TYPE_COLOR_DOT, TYPE_COLOR_TEXT } from '~/utils/memory-ui'
 // 记忆类型管理面板（TASK-025）：列表 / 编辑元数据 / 合并 / 删除自定义类型。
 // 数据源：/api/memory/types（定义）+ /api/memory/meta（使用计数），写入走 type-service 同名端点。
 const props = defineProps<{ open?: boolean }>()
@@ -53,33 +54,7 @@ const sortedTypes = computed(() =>
 /* ---------- 编辑元数据 ---------- */
 
 const PALETTE = ['blue', 'amber', 'emerald', 'purple', 'indigo', 'teal', 'cyan', 'rose', 'pink', 'zinc'] as const
-
-// Tailwind JIT 只扫描字面量类名，调色板必须以完整 class 字面量形式提供，不能 `bg-${c}-500` 拼接
-const COLOR_DOT: Record<string, string> = {
-  blue: 'bg-blue-500',
-  amber: 'bg-amber-500',
-  emerald: 'bg-emerald-500',
-  purple: 'bg-purple-500',
-  indigo: 'bg-indigo-500',
-  teal: 'bg-teal-500',
-  cyan: 'bg-cyan-500',
-  rose: 'bg-rose-500',
-  pink: 'bg-pink-500',
-  zinc: 'bg-zinc-500'
-}
-
-const COLOR_TEXT: Record<string, string> = {
-  blue: 'text-blue-500',
-  amber: 'text-amber-500',
-  emerald: 'text-emerald-500',
-  purple: 'text-purple-500',
-  indigo: 'text-indigo-500',
-  teal: 'text-teal-500',
-  cyan: 'text-cyan-500',
-  rose: 'text-rose-500',
-  pink: 'text-pink-500',
-  zinc: 'text-zinc-500'
-}
+// 调色板 → class 映射用共享 TYPE_COLOR_DOT / TYPE_COLOR_TEXT（app/utils/memory-ui.ts，勿在组件内复制）
 
 const ICON_CHOICES = [
   'i-lucide-shield-check',
@@ -283,7 +258,7 @@ async function confirmDelete() {
             :key="c"
             :class="[
               'w-5 h-5 rounded-full border-2 transition-all',
-              COLOR_DOT[c] ?? 'bg-zinc-500',
+              TYPE_COLOR_DOT[c] ?? 'bg-zinc-500',
               editForm.color === c ? 'border-zinc-900 dark:border-white scale-110' : 'border-transparent opacity-60 hover:opacity-100'
             ]"
             @click="editForm.color = c"
@@ -352,7 +327,7 @@ async function confirmDelete() {
                   :key="c"
                   :class="[
                     'w-5 h-5 rounded-full border-2 transition-all',
-                    COLOR_DOT[c] ?? 'bg-zinc-500',
+                    TYPE_COLOR_DOT[c] ?? 'bg-zinc-500',
                     editForm.color === c ? 'border-zinc-900 dark:border-white scale-110' : 'border-transparent opacity-60 hover:opacity-100'
                   ]"
                   @click="editForm.color = c"
@@ -404,7 +379,7 @@ async function confirmDelete() {
             <UIcon
               :name="t.icon"
               class="w-5 h-5 shrink-0"
-              :class="COLOR_TEXT[t.color] || 'text-zinc-500'"
+              :class="TYPE_COLOR_TEXT[t.color] || 'text-zinc-500'"
             />
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-2 flex-nowrap min-w-0">

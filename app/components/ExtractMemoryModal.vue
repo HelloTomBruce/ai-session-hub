@@ -413,18 +413,12 @@ async function saveToGraph() {
                 v-if="!isCustomTypeMode"
                 class="flex flex-wrap gap-1"
               >
-                <select
+                <USelect
                   v-model="extractedData.type"
-                  class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-medium"
-                >
-                  <option
-                    v-for="pt in typeOptions"
-                    :key="pt.value"
-                    :value="pt.value"
-                  >
-                    {{ pt.label }}
-                  </option>
-                </select>
+                  :items="typeOptions"
+                  size="sm"
+                  class="w-full text-xs font-medium"
+                />
               </div>
               <div v-else>
                 <UInput

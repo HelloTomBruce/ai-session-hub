@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import type { MemoryGraphItem, GraphVisualizationData } from '../../server/utils/memory-types'
+import { TYPE_COLOR_TEXT } from '~/utils/memory-ui'
 
 const viewMode = ref<'cards' | 'graph'>('cards')
 const selectedType = ref('all')
 const searchQuery = ref('')
 const selectedProject = ref('all')
+
+// 项目筛选下拉项（USelect 受控组件，统一弹层样式）
+const projectOptions = computed(() => [
+  { label: '所有项目', value: 'all' },
+  ...allProjects.value.map(p => ({ label: p, value: p }))
+])
 
 const isDetailOpen = ref(false)
 const currentItem = ref<MemoryGraphItem | null>(null)
@@ -34,7 +41,11 @@ const { data: graphDataRes, refresh: refreshGraph } = await useFetch('/api/memor
 const { data: metaData, refresh: refreshMeta } = await useFetch('/api/memory/meta')
 
 // 记忆类型元数据（预设 + 自定义统一管理，见 type-service / TASK-024）
-const { typeMetaMap } = useMemoryTypes()
+const { typeMetaMap, types: memoryTypes } = useMemoryTypes()
+
+// 手动创建类型下拉项：全部来自 /api/memory/types（预设 + 自定义统一管理）
+const manualTypeOptions = computed(() => memoryTypes.value.map(t => ({ label: t.label, value: t.name })))
+const manualTypeMeta = computed(() => typeMetaMap.value[newMemoryForm.value.type || ''])
 
 // 获取自动收割流水线状态
 const { data: harvestData, refresh: refreshHarvest } = await useFetch('/api/memory/auto-harvest')
@@ -406,22 +417,13 @@ async function submitManualMemory() {
 
       <div class="flex items-center gap-2">
         <!-- Project Filter Dropdown if projects exist -->
-        <select
+        <USelect
           v-if="allProjects.length > 0"
           v-model="selectedProject"
-          class="text-xs px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-mono"
-        >
-          <option value="all">
-            所有项目
-          </option>
-          <option
-            v-for="p in allProjects"
-            :key="p"
-            :value="p"
-          >
-            {{ p }}
-          </option>
-        </select>
+          :items="projectOptions"
+          size="xs"
+          class="w-44 font-mono text-xs"
+        />
 
         <div class="relative w-full md:w-64">
           <UInput
@@ -518,11 +520,24 @@ async function submitManualMemory() {
       @update:open="isCreateOpen = $event"
     >
       <template #content>
-        <div class="p-6 space-y-4">
+        <div class="p-6 space-y-5">
           <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-            <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              手动新增经验记忆 (记忆库)
-            </h3>
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-500 flex items-center justify-center">
+                <UIcon
+                  name="i-lucide-plus-circle"
+                  class="w-4 h-4"
+                />
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                  手动新增经验记忆
+                </h3>
+                <p class="text-[11px] text-zinc-400 mt-0.5">
+                  存入记忆图谱 · {{ manualTypeOptions.length }} 个可用类型（设置 → 记忆类型 可管理）
+                </p>
+              </div>
+            </div>
             <UButton
               color="neutral"
               variant="ghost"
@@ -532,64 +547,101 @@ async function submitManualMemory() {
             />
           </div>
 
-          <div class="space-y-3 text-xs">
-            <div class="space-y-1">
-              <label class="font-semibold text-zinc-700 dark:text-zinc-300">记忆标题</label>
+          <div class="space-y-4 text-xs">
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300">
+                <UIcon
+                  name="i-lucide-type"
+                  class="w-3.5 h-3.5 text-zinc-400"
+                />记忆标题
+                <span class="text-red-500">*</span>
+              </label>
               <UInput
                 v-model="newMemoryForm.title"
                 placeholder="例如：Nuxt 3 中 SQLite 存储集成规范"
-                class="w-full text-xs"
+                class="w-full"
               />
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="font-semibold text-zinc-700 dark:text-zinc-300">类型 (Type)</label>
-                <UInput
+            <div class="grid grid-cols-2 gap-4">
+              <div class="space-y-1.5">
+                <label class="flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300">
+                  <UIcon
+                    name="i-lucide-tags"
+                    class="w-3.5 h-3.5 text-zinc-400"
+                  />类型 (Type)
+                </label>
+                <USelect
                   v-model="newMemoryForm.type"
-                  placeholder="ADR / Gotcha / BestPractice"
-                  class="w-full text-xs"
+                  :items="manualTypeOptions"
+                  size="sm"
+                  class="w-full"
                 />
+                <p
+                  v-if="manualTypeMeta"
+                  class="flex items-center gap-1.5 text-[11px] text-zinc-400 mt-0.5"
+                >
+                  <UIcon
+                    :name="manualTypeMeta.icon"
+                    class="w-3 h-3"
+                    :class="TYPE_COLOR_TEXT[manualTypeMeta.color] || 'text-zinc-500'"
+                  />
+                  {{ manualTypeMeta.label }}{{ manualTypeMeta.isPreset ? ' · 预设类型' : ' · 自定义类型' }}
+                </p>
               </div>
-              <div class="space-y-1">
-                <label class="font-semibold text-zinc-700 dark:text-zinc-300">一句话摘要</label>
+              <div class="space-y-1.5">
+                <label class="flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300">
+                  <UIcon
+                    name="i-lucide-align-left"
+                    class="w-3.5 h-3.5 text-zinc-400"
+                  />一句话摘要
+                </label>
                 <UInput
                   v-model="newMemoryForm.summary"
-                  placeholder="核心要点"
-                  class="w-full text-xs"
+                  placeholder="核心要点（可在保存后补充）"
+                  class="w-full"
                 />
               </div>
             </div>
 
-            <div class="space-y-1">
-              <label class="font-semibold text-zinc-700 dark:text-zinc-300">详细内容 (Markdown)</label>
+            <div class="space-y-1.5">
+              <label class="flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300">
+                <UIcon
+                  name="i-lucide-file-code-2"
+                  class="w-3.5 h-3.5 text-zinc-400"
+                />详细内容 (Markdown)
+                <span class="text-red-500">*</span>
+              </label>
               <UTextarea
                 v-model="newMemoryForm.content"
-                :rows="5"
-                placeholder="详细方案与经验..."
-                class="w-full text-xs font-mono"
+                :rows="7"
+                placeholder="按 Markdown 分节组织：背景 → 做法 / 方案 → 结果与影响"
+                class="w-full font-mono"
               />
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="isCreateOpen = false"
-            >
-              取消
-            </UButton>
-            <UButton
-              color="neutral"
-              variant="solid"
-              size="sm"
-              icon="i-lucide-save"
-              @click="submitManualMemory"
-            >
-              存入图库
-            </UButton>
+          <div class="flex items-center justify-between pt-3 border-t border-zinc-200 dark:border-zinc-800">
+            <span class="text-[10px] text-zinc-400 font-mono">confidence 默认 90 · 可在详情中调整</span>
+            <div class="flex gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="isCreateOpen = false"
+              >
+                取消
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="solid"
+                size="sm"
+                icon="i-lucide-save"
+                @click="submitManualMemory"
+              >
+                存入图库
+              </UButton>
+            </div>
           </div>
         </div>
       </template>
