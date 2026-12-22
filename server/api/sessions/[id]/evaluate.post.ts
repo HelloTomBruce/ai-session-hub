@@ -3,7 +3,6 @@ import { knowledgeService } from '../../../utils/knowledge-service'
 import { cacheService } from '../../../utils/cache-service'
 import { getSessionMessages } from '../../../utils/session-service'
 import { getLLMProviderSettings } from '../../../utils/llm-provider-config'
-import { isDiagnosisEnabled } from '../../../utils/diagnosis-flag'
 import type { PlatformType, UnifiedSession, SessionMessage } from '../../../utils/types'
 
 export default defineEventHandler(async (event) => {
@@ -15,13 +14,6 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'Missing session id' })
   }
-  if (!isDiagnosisEnabled()) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: '诊断功能默认已关闭（HUB_DIAGNOSIS 未开启）。如需使用会话效能诊断，请设置环境变量 HUB_DIAGNOSIS=on 后重启服务。'
-    })
-  }
-
   // 1. Get cached session or adapter session
   const detail = cacheService.getCachedSessionDetail(platform, id)
   let session: UnifiedSession | null = detail.session

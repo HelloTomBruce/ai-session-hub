@@ -27,7 +27,7 @@
 - **知识资产中心**：知识金库已统一到记忆图谱，支持检索、详情与 Markdown 导出；
 - **内置 MCP 服务端**：Streamable HTTP（推荐；旧版 SSE 已弃用），把记忆回供给 Claude Code、Codex、OpenCode、Pi、Cursor 等所有 Agent；
 - **插件化架构**：Monorepo npm 插件 + 声明式零代码接入；
-- **可选效能诊断**：默认关闭的实验特性（`HUB_DIAGNOSIS=on` 开启），与核心定位解耦。
+- **可选效能诊断**：默认回落确定性规则引擎；配置模型后自动走 LLM 深度诊断，设置页「模型总开关」运行时控制。
 
 ---
 
@@ -62,9 +62,9 @@
 - **知识资产中心**：集中检索已沉淀的 ADR / Gotcha / Pattern / Milestone，支持 Markdown 全量导出。
 
 ### 5. 🩺 AI 会话效能诊断（可选，默认关闭）
-- **实验特性**：默认关闭；显式设置 `HUB_DIAGNOSIS=on` 后，`/api/sessions/:id/diagnose*` 与 `/evaluate*` 端点才允许调用 LLM 生成评分报告（S / A / B / C 评级 + 摩擦事件 + 处方建议）；关闭时返回 409。
+- LLM 深度诊断：配置模型（设置 → 模型）后，`/api/sessions/:id/diagnose*` 与 `/evaluate*` 调用 LLM 生成评分报告（S / A / B / C 评级 + 摩擦事件 + 处方建议）；未配置或关闭「模型总开关」时自动回落确定性规则引擎（同一评分口径，零 LLM 成本）。
 - 开启后支持多类 LLM Provider（OpenAI / Anthropic / Gemini / OpenAI 兼容端点），设置页可先做连通性自检，报告本地持久化。
-- 关闭诊断时，自动收割链仍可使用确定性启发式质量门决定是否生成候选草稿（不调用 LLM 裁判）。
+- 「设置 → 模型 → 模型总开关」运行时控制全部 LLM 功能（诊断 / 评估 / 收割抽取 / 蒸馏），关闭时自动收割仍以确定性启发式质量门生成候选草稿。
 
 ### 6. 🔌 内置 MCP 服务端（Streamable HTTP 推荐，SSE 已弃用）
 - 内置 `/api/mcp/streamable` 端点（Streamable HTTP，推荐），支持 Model Context Protocol (MCP) 标准协议。
@@ -273,7 +273,6 @@ session-hub          # 启动服务，默认 http://127.0.0.1:3877（仅本机�
 | `HUB_EMBEDDING` | `off` | 语义向量 provider：`off` / `ollama` / `openai`（OpenAI 兼容端点） |
 | `HUB_EMBEDDING_URL` / `_MODEL` / `_API_KEY` | — | embedding 端点、模型（默认 `bge-m3`）与 API Key |
 | `HUB_RECALL_WEIGHTS` | `cosine .45 / lexical .25 / engagement .10 / freshness .10 / confidence .10` | 召回权重 JSON，可只覆盖部分键 |
-| `HUB_DIAGNOSIS` | `off` | AI 效能诊断总开关；仅 `on` / `1` / `true` 开启（默认关闭，关闭时诊断端点返回 409） |
 
 完整样例见 [`.env.example`](.env.example)。
 

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// 回归：HUB_DIAGNOSIS 关闭时，四条诊断端点（含前端实际调用的 diagnose/stream）
-// 都必须 409 拒绝，不得进入 LLM 诊断；autoHarvest 的 evaluate/stream 同一开关生效。
+// 回归（HUB_DIAGNOSIS 合并，TASK-012 后续决策）：部署期 env 门已移除，
+// 四条诊断/评估端点不再 409——LLM 调用与否由设置面板的模型总开关
+// （provider.enabled，运行时生效）唯一决定；规则引擎兜底始终可用。
 process.env.HUB_HOME = path.resolve('.test-hub/diagnosis-endpoints')
 process.env.HUB_EMBEDDING = 'off'
-delete process.env.HUB_DIAGNOSIS
 fs.mkdirSync(process.env.HUB_HOME, { recursive: true })
 
 type Handler = (event: unknown) => Promise<unknown> | unknown
@@ -34,15 +34,21 @@ const endpoints: Array<[string, string]> = [
 ]
 
 for (const [name, file] of endpoints) {
-  test(`${name}: HUB_DIAGNOSIS 未开启时 409 拒绝`, async () => {
+  test(`${name}: 无 env 门——不再 409 拒绝（resolve 出规则结果或因无会话 404，绝不提示 HUB_DIAGNOSIS）`, async () => {
     const mod = await import(file) as { default: Handler }
-    await assert.rejects(
-      async () => { await mod.default({ node: { res: { end: () => {}, write: () => {} } } }) },
-      (err: Error & { statusCode?: number }) => {
-        assert.equal(err.statusCode, 409)
-        assert.ok(err.message.includes('HUB_DIAGNOSIS'))
-        return true
-      }
-    )
+    let outcome: 'resolved' | 'rejected' = 'resolved'
+    let err: Error & { statusCode?: number } | null = null
+    try {
+      await mod.default({ node: { res: { end: () => {}, write: () => {} } } })
+    } catch (e) {
+      outcome = 'rejected'
+      err = e as Error & { statusCode?: number }
+    }
+    if (outcome === 'rejected') {
+      // 允许因测试环境无会话而 404/400，但绝不接受部署期开关的 409
+      assert.ok(err!.statusCode !== 409, `不应再返回 409，实际 ${err!.statusCode}: ${err!.message}`)
+      assert.ok(!err!.message.includes('HUB_DIAGNOSIS'), '不应再提示 HUB_DIAGNOSIS')
+    }
+    // resolve 亦可（evaluate 路径以规则引擎对空会话完成评估）——无 env 门即达标
   })
 }

@@ -204,10 +204,10 @@ const saveSettings = async () => {
           <div class="flex items-center justify-between p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30">
             <div>
               <div class="font-semibold text-zinc-900 dark:text-zinc-100">
-                启用自定义模型进行诊断
+                模型总开关
               </div>
               <div class="text-[11px] text-zinc-400">
-                开启后将优先通过用户配置的模型调用评估准则做审计
+                关闭即停用所有 LLM 功能：效能诊断 / 评估 / 自动收割抽取 / 知识蒸馏（运行时生效，无需重启；API Key 保留不清除）
               </div>
             </div>
             <USwitch v-model="form.enabled" />

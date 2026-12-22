@@ -4,7 +4,6 @@ import { knowledgeHarvest } from '../../../../utils/knowledge-harvest'
 import { cacheService } from '../../../../utils/cache-service'
 import { getSessionMessages } from '../../../../utils/session-service'
 import { getLLMProviderSettings } from '../../../../utils/llm-provider-config'
-import { isDiagnosisEnabled } from '../../../../utils/diagnosis-flag'
 import type { PlatformType, UnifiedSession, SessionMessage } from '../../../../utils/types'
 
 export default defineEventHandler(async (event) => {
@@ -15,16 +14,6 @@ export default defineEventHandler(async (event) => {
 
   if (!id) {
     throw createError({ statusCode: 400, message: 'Session ID is required' })
-  }
-
-  // 诊断开关（TASK-012）：人工效能诊断默认关闭；autoHarvest（收割草稿链，TASK-008）不受影响——
-  // 收割模式下关闭诊断时只做确定性启发式质量门，不调用 LLM 裁判（见下方 engine 构造）
-  const diagnosisEnabled = isDiagnosisEnabled()
-  if (!body.autoHarvest && !diagnosisEnabled) {
-    throw createError({
-      statusCode: 409,
-      message: '诊断功能默认已关闭（HUB_DIAGNOSIS 未开启）。如需人工效能诊断，请设置环境变量 HUB_DIAGNOSIS=on 后重启服务；收割草稿不受影响。'
-    })
   }
 
   setHeader(event, 'Content-Type', 'text/event-stream')
@@ -87,7 +76,7 @@ export default defineEventHandler(async (event) => {
     const llmProvider = getLLMProviderSettings()
     const engine = new ValueScoringEngine({
       // 诊断关闭时收割流只做确定性质量门，不调用 LLM 裁判（阻断 autoHarvest 绕过开关触发 LLM 诊断）
-      llmProvider: diagnosisEnabled && llmProvider.enabled ? llmProvider : undefined
+      llmProvider: llmProvider.enabled ? llmProvider : undefined
     })
 
     const { report, evidenceHash } = await engine.evaluateStaged(evalCtx, {

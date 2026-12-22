@@ -3,7 +3,6 @@ import { adapterRegistry } from '../../../utils/adapter-registry'
 import { EVALUATOR_SYSTEM_PROMPT, buildEvaluationPrompt, runDeterministicRubricEvaluation, type AIEvaluationResult } from '@session-hub/analyzer'
 import { completeLLM, extractJsonFromLLMText } from '@session-hub/llm'
 import { getLLMProviderSettings } from '../../../utils/llm-provider-config'
-import { isDiagnosisEnabled } from '../../../utils/diagnosis-flag'
 import { fileReportStore } from '../../../utils/diagnosis-service'
 import { indexDiagnosis } from '../../../utils/diagnosis-index'
 import type { PlatformType } from '../../../utils/types'
@@ -15,10 +14,6 @@ export default defineEventHandler(async (event) => {
 
   if (!sessionId) {
     throw createError({ statusCode: 400, message: 'Session ID is required' })
-  }
-
-  if (!isDiagnosisEnabled()) {
-    throw createError({ statusCode: 409, message: '诊断功能默认已关闭（HUB_DIAGNOSIS 未开启）。如需使用 AI 效能诊断，请设置环境变量 HUB_DIAGNOSIS=on 后重启服务。' })
   }
 
   const { session, messages } = adapterRegistry.getMessages(platform, sessionId)
