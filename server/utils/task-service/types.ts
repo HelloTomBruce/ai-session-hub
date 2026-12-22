@@ -142,6 +142,8 @@ export interface Project {
   rootPath: string
   description?: string
   status: 'active' | 'archived'
+  /** auto = 从会话 cwd 自动识别；manual = 用户/agent 显式创建（缺省 manual 兼容旧行） */
+  source?: 'auto' | 'manual'
   createdAt: string
   updatedAt: string
 }

@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 16
+export const SCHEMA_VERSION = 17
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -238,6 +238,8 @@ CREATE TABLE IF NOT EXISTS projects (
   description TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active',
   color TEXT DEFAULT '',
+  -- auto = 从会话 cwd 自动识别；manual = 用户/agent 显式创建
+  source TEXT NOT NULL DEFAULT 'manual',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

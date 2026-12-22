@@ -36,6 +36,7 @@ import {
   supersedeDecision,
   updateTask
 } from '../../task-service/store'
+import { syncProjectsFromSessions } from '../../task-service/project-discovery'
 import { getProjectOverview } from '../../task-service/overview'
 import { toTaskSummary } from '../../task-service/task-summary'
 import type { normalizeRunTarget, Project, ProjectTask, TaskStatus } from '../../task-service/types'
@@ -288,6 +289,8 @@ function toListResultPayload(scope: { workspacePath?: string, projectId?: string
 async function dispatch(action: Action, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   // ---- 项目动作（无需 workspacePath） ----
   if (action === 'list_projects') {
+    // 先从会话自动识别补建项目（幂等），agent 拆任务时项目总在
+    syncProjectsFromSessions({ minSessions: 2 })
     const projects = listProjects({ includeArchived: args.includeArchived !== false })
     const withStats = projects.map((p) => {
       const { summary } = listTasks({ projectId: p.id }, { limit: 1 })

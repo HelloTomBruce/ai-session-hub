@@ -5,6 +5,7 @@ interface ProjectSummary {
   rootPath: string
   description?: string
   status: string
+  source?: 'auto' | 'manual'
   createdAt: string
   updatedAt: string
   taskSummary: {
@@ -19,8 +20,27 @@ interface ProjectSummary {
 }
 
 const toast = useToast()
+const isDiscovering = ref(false)
 
 const { data: res, refresh } = await useFetch<{ success: boolean, projects: ProjectSummary[] }>('/api/projects')
+
+/** 手动触发一次更宽松的会话识别（minSessions=1：单会话目录也算候选） */
+async function discover() {
+  isDiscovering.value = true
+  try {
+    const r = await $fetch<{ created: Array<{ name: string }> }>('/api/projects/discover', { method: 'POST', query: { minSessions: 1 } })
+    if (r.created.length > 0) {
+      toast.add({ title: `识别到 ${r.created.length} 个新项目`, description: r.created.map(p => p.name).join('、'), color: 'success', icon: 'i-lucide-sparkles' })
+      refresh()
+    } else {
+      toast.add({ title: '没有新项目可识别', color: 'neutral', icon: 'i-lucide-info' })
+    }
+  } catch (err) {
+    toast.add({ title: '识别失败', description: err instanceof Error ? err.message : String(err), color: 'error' })
+  } finally {
+    isDiscovering.value = false
+  }
+}
 
 const projects = computed(() => res.value?.projects ?? [])
 
@@ -70,12 +90,21 @@ async function createProject() {
           任务、会话与决策按项目聚合，直观看到每个项目的进展
         </p>
       </div>
-      <UButton
-        icon="i-lucide-plus"
-        label="新建项目"
-        variant="subtle"
-        @click="isCreateOpen = true"
-      />
+      <div class="flex items-center gap-2">
+        <UButton
+          icon="i-lucide-search-check"
+          label="从会话识别"
+          variant="subtle"
+          :loading="isDiscovering"
+          @click="discover"
+        />
+        <UButton
+          icon="i-lucide-plus"
+          label="新建项目"
+          variant="ghost"
+          @click="isCreateOpen = true"
+        />
+      </div>
     </div>
 
     <div

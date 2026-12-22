@@ -130,6 +130,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 14) migrateV14(db)
   if (currentVersion < 15) migrateV15(db)
   if (currentVersion < 16) migrateV16(db)
+  if (currentVersion < 17) migrateV17(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -187,6 +188,18 @@ function migrateV15(db: Database.Database): void {
  * 新表 projects / tasks 均为 CREATE TABLE IF NOT EXISTS，由 CREATE_SCHEMA_SQL 统一建表，
  * 此处仅确保版本戳推进（幂等）。
  */
+/**
+ * v17：projects 表加 source 列（auto=会话识别 / manual=显式创建）。
+ * 老库 ALTER TABLE ADD COLUMN 幂等（先查 pragma table_info）。
+ */
+function migrateV17(db: Database.Database): void {
+  const cols = (db.prepare(`PRAGMA table_info(projects)`).all() as Array<{ name: string }>).map(c => c.name)
+  if (!cols.includes('source')) {
+    db.exec(`ALTER TABLE projects ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`)
+    logger.info('[DB] v16→v17: projects.source column added')
+  }
+}
+
 function migrateV16(_db: Database.Database): void {
   logger.info('[DB] v16: workspace tasks & projects tables ensured via CREATE_SCHEMA_SQL')
 }

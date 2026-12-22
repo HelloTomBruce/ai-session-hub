@@ -175,6 +175,7 @@ export function createProject(input: {
   name: string
   rootPath: string
   description?: string
+  source?: 'auto' | 'manual'
 }): Project {
   const rootPath = normalizePath(input.rootPath)
   const conn = db()
@@ -214,6 +215,7 @@ interface ProjectRow {
   root_path: string
   description: string | null
   status: string
+  source?: string
   created_at: string
   updated_at: string
 }
@@ -225,6 +227,7 @@ function rowToProject(row: ProjectRow): Project {
     rootPath: row.root_path,
     description: row.description || undefined,
     status: row.status === 'archived' ? 'archived' : 'active',
+    source: row.source === 'auto' ? 'auto' : 'manual',
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }

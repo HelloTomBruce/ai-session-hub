@@ -17,7 +17,7 @@
     "typecheck": "pnpm run build:packages && nuxt typecheck",
     "record:demo": "tsx scripts/record-demo.ts",
     "favicon": "node scripts/generate-favicon.mjs",
-    "test": "node scripts/prepare-test-home.mjs && HUB_HOME=.test-hub node --import tsx --test 'test/cache/*.test.ts' 'test/evaluator/*.test.ts' 'test/llm/*.test.ts' 'test/memory/*.test.ts' 'test/plugins/*.test.ts' 'test/diagnoses/*.test.ts' 'test/mcp/*.test.ts' 'test/tags/*.test.ts' 'test/validate/*.test.ts' 'test/db/*.test.ts' 'test/security/*.test.ts' 'test/shared/*.test.ts' && node scripts/check-real-home-untouched.mjs",
+    "test": "node scripts/prepare-test-home.mjs && HUB_HOME=.test-hub node --import tsx --test 'test/cache/*.test.ts' 'test/evaluator/*.test.ts' 'test/llm/*.test.ts' 'test/memory/*.test.ts' 'test/tasks/*.test.ts' 'test/plugins/*.test.ts' 'test/diagnoses/*.test.ts' 'test/mcp/*.test.ts' 'test/tags/*.test.ts' 'test/validate/*.test.ts' 'test/db/*.test.ts' 'test/security/*.test.ts' 'test/shared/*.test.ts' && node scripts/check-real-home-untouched.mjs",
     "pub": "pnpm build && node scripts/build-npm-package.mjs && npm publish ./dist-npm"
   },
   "dependencies": {
