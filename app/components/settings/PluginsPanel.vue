@@ -90,7 +90,8 @@ watch(() => props.open, (open) => {
 </script>
 
 <template>
-  <div class="space-y-4 overflow-y-auto">
+  <div class="space-y-4">
+    <!-- 滚动由 SettingsModal 内容区统一承接；面板内不再嵌套滚动容器，避免滚动链与重绘闪烁 -->
     <!-- Help Tip -->
     <div class="p-3 rounded-lg bg-zinc-100 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-600 dark:text-zinc-300 flex items-start gap-2.5">
       <UIcon

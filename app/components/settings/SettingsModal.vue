@@ -96,8 +96,8 @@ const switchTab = (tab: SettingsTab) => {
           </div>
         </div>
 
-        <!-- Tab Content -->
-        <div class="flex-1 overflow-y-auto p-4">
+        <!-- Tab Content：overscroll-behavior contain 防止滚动链传导到页面，消除弹窗内滚动时背景页闪动 -->
+        <div class="flex-1 overflow-y-auto p-4 [overscroll-behavior:contain]">
           <SettingsPluginsPanel
             v-if="activeTab === 'plugins'"
             :open="open"
