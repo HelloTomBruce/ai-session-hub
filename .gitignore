@@ -45,3 +45,4 @@ recordings
 # npm 发布装配产物（scripts/build-npm-package.mjs 生成）
 dist-npm
 session-hub-*.tgz
+.pnpm-gyp-cache
