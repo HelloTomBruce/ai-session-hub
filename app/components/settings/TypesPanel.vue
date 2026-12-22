@@ -107,16 +107,37 @@ function startEdit(t: TypeDef) {
   editForm.value = { label: t.label, icon: t.icon, color: t.color }
 }
 
+/** 新建自定义类型：复用编辑态表单，额外要求类型名（canonicalMemoryType 归一由后端负责） */
+const isCreating = ref(false)
+const newTypeName = ref('')
+
+function startCreate() {
+  isCreating.value = true
+  editingName.value = null
+  newTypeName.value = ''
+  editForm.value = { label: '', icon: 'i-lucide-tag', color: 'zinc' }
+}
+
 async function saveEdit() {
-  if (!editingName.value) return
+  const name = isCreating.value ? newTypeName.value.trim() : editingName.value
+  if (!name) {
+    toast.add({ title: '请输入类型名', color: 'warning' })
+    return
+  }
   isSaving.value = true
   try {
     await $fetch('/api/memory/types', {
       method: 'POST',
-      body: { name: editingName.value, ...editForm.value }
+      body: { name, ...editForm.value }
     })
-    toast.add({ title: `类型 ${editingName.value} 已更新`, color: 'success', icon: 'i-lucide-check-circle' })
+    toast.add({
+      title: isCreating.value ? `类型 ${name} 已创建` : `类型 ${name} 已更新`,
+      color: 'success',
+      icon: 'i-lucide-check-circle'
+    })
     editingName.value = null
+    isCreating.value = false
+    newTypeName.value = ''
     await load()
   } catch (err: unknown) {
     const msg = (err as { data?: { statusMessage?: string } })?.data?.statusMessage || '保存失败'
@@ -204,6 +225,72 @@ async function confirmDelete() {
     </div>
 
     <template v-else>
+      <!-- 新建自定义类型 -->
+      <div
+        v-if="isCreating"
+        class="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-500/5 space-y-2.5"
+      >
+        <div class="flex items-center gap-2">
+          <UInput
+            v-model="newTypeName"
+            size="sm"
+            class="flex-1"
+            placeholder="类型名（如 ApiDesign / Tooling，大小写不敏感归一）"
+            @keydown.enter="saveEdit"
+          />
+          <UButton
+            size="sm"
+            color="neutral"
+            :loading="isSaving"
+            :disabled="!newTypeName.trim()"
+            class="bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+            @click="saveEdit"
+          >
+            创建
+          </UButton>
+          <UButton
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            @click="isCreating = false"
+          >
+            取消
+          </UButton>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            v-for="icon in ICON_CHOICES"
+            :key="icon"
+            :class="[
+              'w-7 h-7 rounded-md flex items-center justify-center border transition-all',
+              editForm.icon === icon
+                ? 'border-emerald-400 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                : 'border-zinc-200 dark:border-zinc-700 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+            ]"
+            @click="editForm.icon = icon"
+          >
+            <UIcon
+              :name="icon"
+              class="w-4 h-4"
+            />
+          </button>
+          <USeparator
+            orientation="vertical"
+            class="h-6 mx-1"
+          />
+          <button
+            v-for="c in PALETTE"
+            :key="c"
+            :class="[
+              'w-5 h-5 rounded-full border-2 transition-all',
+              COLOR_DOT[c] ?? 'bg-zinc-500',
+              editForm.color === c ? 'border-zinc-900 dark:border-white scale-110' : 'border-transparent opacity-60 hover:opacity-100'
+            ]"
+            @click="editForm.color = c"
+          />
+        </div>
+      </div>
+
       <!-- 类型列表 -->
       <div class="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900/50">
         <div
@@ -370,14 +457,26 @@ async function confirmDelete() {
       <!-- Footer -->
       <div class="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800">
         <span class="text-xs text-zinc-400 font-mono">共 {{ types.length }} 个类型（{{ types.filter(x => !x.isPreset).length }} 个自定义）</span>
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="sm"
-          @click="emit('close')"
-        >
-          完成
-        </UButton>
+        <div class="flex items-center gap-2">
+          <UButton
+            size="sm"
+            variant="outline"
+            color="neutral"
+            icon="i-lucide-plus"
+            :disabled="isCreating"
+            @click="startCreate"
+          >
+            新增类型
+          </UButton>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="emit('close')"
+          >
+            完成
+          </UButton>
+        </div>
       </div>
     </template>
 
