@@ -139,6 +139,12 @@ async function createProject() {
                 variant="subtle"
                 size="xs"
               >已归档</UBadge>
+              <UBadge
+                v-if="p.source === 'auto'"
+                color="info"
+                variant="subtle"
+                size="xs"
+              >自动识别</UBadge>
             </div>
             <p
               class="text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate"
