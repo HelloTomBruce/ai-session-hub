@@ -407,9 +407,9 @@ async function confirmDelete() {
               :class="COLOR_TEXT[t.color] || 'text-zinc-500'"
             />
             <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{{ t.label }}</span>
-                <span class="text-[10px] font-mono text-zinc-400">{{ t.name }}</span>
+              <div class="flex items-center gap-2 flex-nowrap min-w-0">
+                <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate shrink min-w-0">{{ t.label }}</span>
+                <span class="text-[10px] font-mono text-zinc-400 whitespace-nowrap shrink-0">{{ t.name }}</span>
                 <UBadge
                   v-if="t.isPreset"
                   color="neutral"

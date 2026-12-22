@@ -121,23 +121,24 @@ watch(() => props.open, (open) => {
       <div
         v-for="p in plugins"
         :key="p.manifest.id"
-        class="p-3.5 flex items-center justify-between gap-4 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/30"
+        class="p-3.5 flex items-center justify-between gap-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/30"
       >
-        <div class="flex items-center gap-3 min-w-0">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
           <div class="w-9 h-9 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0 border border-zinc-200 dark:border-zinc-700/60">
             <UIcon
               :name="p.manifest.icon || 'i-lucide-plug'"
               class="w-5 h-5"
             />
           </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{{ p.manifest.name }}</span>
+          <!-- 行内所有文本单向收缩：nowrap + truncate，任何宽度下行高恒定（修复滚动时徽标换行引起的高度抖动） -->
+          <div class="min-w-0 flex-1 flex flex-col justify-center gap-0.5">
+            <div class="flex items-center gap-2 flex-nowrap min-w-0">
+              <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate shrink min-w-0">{{ p.manifest.name }}</span>
               <UBadge
                 :color="p.source === 'builtin' ? 'neutral' : (p.source === 'npm' ? 'info' : 'primary')"
                 variant="subtle"
                 size="xs"
-                class="font-mono text-[10px]"
+                class="font-mono text-[10px] whitespace-nowrap shrink-0"
               >
                 {{ p.source === 'builtin' ? '内置' : (p.source === 'npm' || p.manifest.type === 'npm' ? 'npm 插件' : '用户扩展') }}
               </UBadge>
@@ -146,7 +147,7 @@ watch(() => props.open, (open) => {
                 color="success"
                 variant="subtle"
                 size="xs"
-                class="text-[10px]"
+                class="text-[10px] whitespace-nowrap shrink-0"
               >
                 已就绪 ({{ p.sessionCount }} 条)
               </UBadge>
@@ -155,12 +156,12 @@ watch(() => props.open, (open) => {
                 color="neutral"
                 variant="subtle"
                 size="xs"
-                class="text-[10px] text-zinc-400"
+                class="text-[10px] text-zinc-400 whitespace-nowrap shrink-0"
               >
                 未检测到数据
               </UBadge>
             </div>
-            <p class="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+            <p class="text-xs text-zinc-500 dark:text-zinc-400 truncate">
               {{ p.manifest.description || p.manifest.id }}
             </p>
           </div>
