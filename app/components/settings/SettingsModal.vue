@@ -50,9 +50,10 @@ const switchTab = (tab: SettingsTab) => {
     :ui="{ content: 'max-w-3xl max-h-[85vh]' }"
   >
     <template #content>
-      <div class="flex flex-col h-[75vh]">
+      <!-- 不透明背景：overscroll 回弹瞬间合成层会暴露滚动容器背景，透明底会闪白/黑一帧 -->
+      <div class="flex flex-col h-[75vh] bg-white dark:bg-zinc-900">
         <!-- Modal Header -->
-        <div class="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+        <div class="p-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-inherit">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center">
               <UIcon
@@ -96,8 +97,8 @@ const switchTab = (tab: SettingsTab) => {
           </div>
         </div>
 
-        <!-- Tab Content：overscroll-behavior contain 防止滚动链传导到页面，消除弹窗内滚动时背景页闪动 -->
-        <div class="flex-1 overflow-y-auto p-4 [overscroll-behavior:contain]">
+        <!-- Tab Content：overscroll-behavior none 关闭本容器回弹（回弹边缘帧是闪烁源），阻断滚动链传导到页面 -->
+        <div class="flex-1 overflow-y-auto p-4 bg-inherit [overscroll-behavior:none]">
           <SettingsPluginsPanel
             v-if="activeTab === 'plugins'"
             :open="open"
