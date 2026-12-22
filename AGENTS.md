@@ -22,12 +22,17 @@
 | `shared/` | 前后端同构的纯函数（如 `utils/session-text.ts` 的注入内容剥离），server 与 app 都可 import |
 | `server/api/` | Nitro 路由层（`sessions` `cache` `search` `memory` `knowledge` `diagnoses` `insights` `mcp` `plugins` `skills` `tags` `platforms` `cli` `settings`）。只做参数校验与编排 |
 | `server/utils/` | 服务端核心：`db`（SQLite 连接与迁移入口）、`cache-service`（缓存服务）、`cache-search` / `fts-query`（全文检索）、`plugin-manager`、`memory-service`（SQLite 记忆图谱）、`mcp/`（工具集、data-fence、secret-guard、instructions）、诊断与知识蒸馏 |
+| `server/utils/task-service/` | 工作区任务与项目服务（RFC-002）：SQLite `projects`/`tasks` 表 CRUD、认领租约（惰性过期）、决策 supersede 链、审批票拟→批红、事件总线、项目进展聚合（overview）。唯一写路径，REST 与 MCP 共用 |
+| `server/api/tasks/` `server/api/projects/` | 任务与项目 REST：列表/创建/状态流转/认领/结单/决策/审批/批红（仅 REST，MCP 不可达）/历史/痕迹/报告 |
+| `server/utils/mcp/tools/workspace-task.ts` | `workspace_task` MCP 工具：向所有接入的 agent 工具暴露跨工具任务看板；批红 resolve 不暴露（审批不能自批） |
+| `app/pages/projects/` `app/pages/tasks/` | 前端项目进展页（任务看板/批红面板/决策链/会话时间线）与全局任务板 |
+| `scripts/migrate-dsh-tasks-to-sqlite.ts` | dsh-workspace-tasks 插件 JSON 存量一次性导入（幂等，保留原 ID） |
 | `server/middleware/` | Nitro 中间件（启动期初始化插件等） |
 | `packages/core/` | 统一数据类型与 `SessionPlugin` 接口契约，被所有插件与服务端依赖 |
 | `packages/plugin-*` | 各工具适配器：`pi` `claude` `opencode` `codex` `agy` `workbuddy` `zcode` `dsh` |
 | `packages/analyzer/` | 纯逻辑：会话解构、证据归一化、Rubric v2 价值评估（无宿主 IO） |
 | `packages/llm/` | 纯逻辑：LLM 客户端（流式/非流式、端点兼容降级、JSON 提取） |
-| `test/` | `node:test` 单测，按域分目录：`cache` `evaluator` `llm` `memory` `mcp` `plugins` `diagnoses` `tags` `validate` `db` `security` `shared`；全部通过 `HUB_HOME` 写入仓库内 `.test-hub`，不碰真实数据目录 |
+| `test/` | `node:test` 单测，按域分目录：`cache` `evaluator` `llm` `memory` `mcp` `plugins` `diagnoses` `tags` `tasks` `validate` `db` `security` `shared`；全部通过 `HUB_HOME` 写入仓库内 `.test-hub`，不碰真实数据目录 |
 | `scripts/` | 运维脚本：`migrate-grafeo-to-sqlite.ts`（历史 Grafeo 归档迁移）、`generate-favicon.mjs`、`record-demo.ts`、`test-evaluator-engine.ts` 等 |
 | `bin/hub.mjs` | 终端 CLI（`hub` 命令），直连本地 SQLite 与 HTTP API |
 | `skills/` | 分发给 Agent 的 Skill 文档 |
@@ -51,6 +56,7 @@
 - **FTS5 检索**：`fts_messages` 由 `cache-service` 同步维护，检索实现是 `server/utils/cache-search.ts`，查询构造与中英分词在 `server/utils/fts-query.ts`；不要绕过它们手拼 FTS SQL
 - **记忆存储（RFC-001，TASK-014）**：记忆图谱写在本机 SQLite 的 `memories` / `memory_edges` 表中，经 `server/utils/db.ts` 唯一连接入口访问；`memory-service.ts` 的 `saveMemory` 负责事务性写入（节点 upsert + SUPERSEDES 边重建），实体关联存 JSON 列；`withMemoryWriteLock(key, fn)` 保留用于写路径串行化
 - 历史 `memory.grafeo` 仅作只读归档，由 `scripts/migrate-grafeo-to-sqlite.ts` 读取迁移（需 devDependency `@grafeo-db/js`）
+- **任务服务（RFC-002）**：`tasks`/`projects` 表经 `task-service/store.ts` 唯一写路径访问；批红 resolve 只存在于 REST（`/api/tasks/:id/approval/:aid/resolve`），MCP 工具层结构性不可达；写路径全事务化并发射 `task-service/events.ts` 事件（`approval-resolved` 是未来工作流闸门的放行通道）；与 dsh-workspace-tasks 插件的 JSON 存储数据分叉，session-hub 为新事实源
 - 同一数据目录不能同时跑 `pnpm dev` 与 `.output` 生产服务（SQLite 多进程写入可能冲突）
 - **删除必须级联**：物理适配器 → `sessions_cache` / `messages_cache` / `fts_messages` / 诊断与收割记录，不留孤儿数据
 - 测试与演示用 `HUB_HOME` 指向 tmpdir 隔离，禁止写用户真实数据目录

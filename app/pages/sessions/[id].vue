@@ -38,6 +38,12 @@ const isExtractMemoryModalOpen = ref(false)
 
 // 效能诊断（磁盘缓存报告 + SSE 流式诊断 + 规则引擎兜底）
 // 诊断状态整体透传给 SessionEfficiencyModal，页面只消费评分徽章与维度拆解
+// 所属项目反查（cwd 最长前缀匹配，RFC-002 会话↔项目互链）
+const { data: projectLookup } = await useFetch<{ success: boolean, project: { id: string, name: string } | null }>('/api/projects/lookup', {
+  query: computed(() => ({ cwd: session.value?.cwd || '' })),
+  watch: [session]
+})
+
 const diagnosis = useSessionDiagnosis(sessionId, platform, messages)
 
 // 思维链时间线
@@ -189,6 +195,20 @@ const backUrl = computed(() => {
     <div class="bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-clip flex flex-col min-h-[600px]">
       <!-- View Mode Header Switcher -->
       <div class="px-5 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-900/50">
+        <div class="flex items-center gap-2">
+          <NuxtLink
+            v-if="projectLookup?.project"
+            :to="`/projects/${projectLookup.project.id}`"
+            class="flex items-center gap-1 text-[11px] px-2 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+            title="所属项目（按工作目录关联）"
+          >
+            <UIcon
+              name="i-lucide-folder-kanban"
+              class="w-3 h-3"
+            />
+            {{ projectLookup.project.name }}
+          </NuxtLink>
+        </div>
         <div class="flex items-center gap-1.5 bg-zinc-200/70 dark:bg-zinc-800 p-1 rounded-lg">
           <button
             :class="[

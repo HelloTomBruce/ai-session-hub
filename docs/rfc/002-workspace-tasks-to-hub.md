@@ -1,6 +1,6 @@
 # RFC 002：工作区任务核心能力内聚 + 项目维度（dsh-workspace-tasks → session-hub）
 
-- 状态：**Proposed（2026-12-22 提出；v1.1 修订加入 RFC-003 前瞻适配 §12，待评审）**
+- 状态：**Accepted & Implemented（2026-12-22 采纳并实施 M1–M5，TASK-026~030）**
 - 提出：2026-12-22
 - 影响面：`server/utils/db` / `cache-schema` / 新增 `server/utils/task-service` / `server/utils/mcp/tools` / `server/api/tasks` `server/api/projects` / `app/pages/projects` / 存量数据迁移
 - 决策已拍板：
@@ -94,7 +94,8 @@ CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 
 -- 任务（自插件 ProjectTask 平移，workspace 维度升格为 workspace+project 双维度）
 CREATE TABLE IF NOT EXISTS tasks (
-  id TEXT PRIMARY KEY,                -- TASK-<n>，编号按 (workspace_path) 域内自增，沿用插件语义
+  -- 实现差异（v1.2 同步）：实际落地为复合主键，跨工作区更稳
+  id TEXT NOT NULL,                -- TASK-<n>，编号按 (workspace_path) 域内自增，沿用插件语义
   workspace_path TEXT NOT NULL,       -- 保留工作区维度：同一路径永远映射同一项目，作兜底归属
   project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
@@ -113,7 +114,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   approvals TEXT NOT NULL DEFAULT '[]',        -- JSON ApprovalRequest[]（至多一条 pending）
   meta TEXT NOT NULL DEFAULT '{}',             -- JSON 自由扩展列（工作流 stage/run 反向引用等未来挂点，避免二次迁移）
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (id, workspace_path)
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_path);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -257,7 +259,7 @@ GET    /api/tasks/report             Sprint 报告（可落盘）
 | **M2 MCP 工具** | `workspace-task.ts` 工具 + instructions 协议更新 + fence 接入 | 全部 agent 工具可调 `workspace_task` | M1 |
 | **M3 项目维度 + REST** | projects 表挂接、`/api/projects/*`、`/api/tasks/*`、项目 overview 聚合查询 | REST 层完整可用 | M1 |
 | **M4 前端** | `/projects`、`/projects/[id]`、`/tasks` 页面 + 批红入口 + 会话互链 | 项目进展可视化 | M2, M3 |
-| **M5 打磨** | 会话详情页项目徽标、报告导出、端到端联调、文档同步（DocMind / README / AGENTS.md 目录职责表） | 全绿门禁通过 | M4 |
+| **M5 打磨** | 会话详情页项目徽标、报告导出、端到端联调、文档同步（README / AGENTS.md 目录职责表） | 全绿门禁通过 | M4 |
 
 每个阶段完成即 `pnpm run lint && typecheck && test && build` 全绿后提交（Conventional Commits，scope 建议 `tasks`）。
 

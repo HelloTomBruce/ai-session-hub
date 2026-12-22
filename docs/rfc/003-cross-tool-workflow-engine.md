@@ -190,7 +190,7 @@ GET  /api/executors                 执行器探测结果（哪些工具可用�
 | **W3 调度器** | 并发闸门/重试/降级/租约整合/日志落盘 | 通道 B 失败自动降级通道 A 的演练通过 |
 | **W4 MCP + REST + 确认流** | workflow 工具全 action、pending-confirm 批红、executors 探测接口 | agent 发起 run 需人批红后才 spawn |
 | **W5 前端** | DAG 可视化 + 日志抽屉 + 工作流 Tab | 项目页看到端到端接力 |
-| **W6 打磨** | claude/codex 适配器（有机器装了再验）、成本统计、文档（README/AGENTS/DocMind） | 多工具混编工作流实战 1 例 |
+| **W6 打磨** | claude/codex 适配器（有机器装了再验）、成本统计、文档（README/AGENTS） | 多工具混编工作流实战 1 例 |
 
 W1 单独成里程碑是刻意的：**通道 A 不依赖任何 headless 能力，先证明编排语义正确**，W2 起才引入进程管理复杂度。
 
