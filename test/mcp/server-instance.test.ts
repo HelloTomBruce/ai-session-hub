@@ -40,7 +40,7 @@ test('协议内容：覆盖记忆闭环的关键工具与安全围栏规则', ()
     assert.ok(MCP_AUTONOMY_PROTOCOL.includes(keyword), `协议应提及: ${keyword}`)
   }
   // 全文进入宿主系统提示词，需控制长度
-  assert.ok(MCP_AUTONOMY_PROTOCOL.length < 1200, '协议应保持精简')
+  assert.ok(MCP_AUTONOMY_PROTOCOL.length < 1500, '协议应保持精简（任务章节 40 行内）')
 })
 
 test('MCP 握手：工具清单完整且召回类工具声明围栏', async () => {
@@ -58,7 +58,8 @@ test('MCP 握手：工具清单完整且召回类工具声明围栏', async () =
       'recall_memories',
       'search_knowledge_vault',
       'search_memory_graph',
-      'search_sessions_fts'
+      'search_sessions_fts',
+      'workspace_task'
     ],
     '召回/检索类工具应全部声明 wrapsUntrusted'
   )
