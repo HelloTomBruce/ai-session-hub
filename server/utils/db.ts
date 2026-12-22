@@ -129,6 +129,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 13) migrateV13(db)
   if (currentVersion < 14) migrateV14(db)
   if (currentVersion < 15) migrateV15(db)
+  if (currentVersion < 16) migrateV16(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -181,6 +182,15 @@ function migrateV15(db: Database.Database): void {
  * 的金库四类型视图，本地残留的 knowledge_vault 表及索引在此幂等 DROP
  * （真实数据已由一次性迁移脚本入库后移除该脚本）。
  */
+/**
+ * v16：工作区任务与项目（RFC-002）。
+ * 新表 projects / tasks 均为 CREATE TABLE IF NOT EXISTS，由 CREATE_SCHEMA_SQL 统一建表，
+ * 此处仅确保版本戳推进（幂等）。
+ */
+function migrateV16(_db: Database.Database): void {
+  logger.info('[DB] v16: workspace tasks & projects tables ensured via CREATE_SCHEMA_SQL')
+}
+
 function migrateV14(db: Database.Database): void {
   try {
     db.exec(`

@@ -4,7 +4,7 @@
 // 统一 SQLite 缓存中，支持 FTS5 全文搜索。
 // ============================================
 
-export const SCHEMA_VERSION = 15
+export const SCHEMA_VERSION = 16
 
 export const CREATE_SCHEMA_SQL = `
 -- 元信息
@@ -226,6 +226,50 @@ INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at
   VALUES ('Performance', '性能调优 (Performance)', 'i-lucide-zap', 'pink', 1, 0);
 INSERT OR IGNORE INTO type_defs (name, label, icon, color, is_preset, created_at)
   VALUES ('ApiSpec', '接口契约 (ApiSpec)', 'i-lucide-code-2', 'indigo', 1, 0);
+
+-- ============================================
+-- 工作区任务与项目（RFC-002）：任务/项目存储迁入 SQLite
+-- ============================================
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  root_path TEXT NOT NULL UNIQUE,
+  description TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  color TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT NOT NULL,
+  workspace_path TEXT NOT NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'todo',
+  priority TEXT NOT NULL DEFAULT 'P1',
+  tags TEXT NOT NULL DEFAULT '[]',
+  assignee TEXT DEFAULT '',
+  depends_on TEXT NOT NULL DEFAULT '[]',
+  run_target TEXT DEFAULT NULL,
+  claim TEXT DEFAULT NULL,
+  conclusions TEXT NOT NULL DEFAULT '[]',
+  decision_log TEXT NOT NULL DEFAULT '[]',
+  history TEXT NOT NULL DEFAULT '[]',
+  trace_refs TEXT NOT NULL DEFAULT '[]',
+  approvals TEXT NOT NULL DEFAULT '[]',
+  meta TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (id, workspace_path)
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_workspace ON tasks(workspace_path);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at);
 `.trim()
 
 // 插入/更新 FTS 索引
