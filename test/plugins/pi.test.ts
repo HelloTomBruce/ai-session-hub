@@ -74,3 +74,25 @@ test('PiPlugin：getMessages 将原生 toolResult 角色归一化为统一 tool 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('PiPlugin：未收录的 pi 原生角色透传原值（不静默映射，交 plugin-validate 兜底）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-test-'))
+  try {
+    writeJsonl(path.join(dir, '--projD--', 'ts_sessD', 'run-0', 'session.jsonl'), [
+      { type: 'session', id: 'sess-unknown', cwd: '/tmp/projD', title: 'Unknown Role' },
+      { type: 'message', message: { role: 'hypotheticalNewRole', content: 'pi 未来新增的角色' } }
+    ])
+
+    const plugin = new PiPlugin(dir)
+    const session = plugin.getSessions().find(s => s.id === 'sess-unknown')
+    assert.ok(session, '应识别出会话')
+
+    const messages = plugin.getMessages('sess-unknown', session)
+    assert.equal(messages.length, 1)
+    // 透传原角色字符串：plugin-validate 层会降级 user 并打警告日志，保持可观测
+    assert.equal(messages[0].role, 'hypotheticalNewRole')
+    assert.equal(messages[0].content, 'pi 未来新增的角色')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -44,6 +44,21 @@ interface PiLine {
 }
 
 /**
+ * pi 原生消息角色清单（观测自会话 JSONL：user/assistant/system/toolResult）。
+ * pi 若新增原生角色：在联合中补充 + 在 PI_ROLE_MAP 中补映射——
+ * 映射完备性由编译器强制（Record<PiNativeRole, ...>），漏映射直接报类型错误。
+ */
+type PiNativeRole = 'user' | 'assistant' | 'system' | 'toolResult'
+
+/** pi 原生角色 → 统一 SessionMessage 角色 */
+const PI_ROLE_MAP: Record<PiNativeRole, SessionMessage['role']> = {
+  user: 'user',
+  assistant: 'assistant',
+  system: 'system',
+  toolResult: 'tool'
+}
+
+/**
  * Pi CLI 独立 npm 插件包实现
  */
 export class PiPlugin implements SessionPlugin {
@@ -176,11 +191,14 @@ export class PiPlugin implements SessionPlugin {
 
     for (const parsed of lines) {
       if (parsed.type === 'message') {
-        // pi 原生角色归一化：toolResult（工具执行结果）→ 统一类型 'tool'。
-        // 不归一化会被 plugin-validate 白名单降级为 user，污染 FTS 角色过滤、
-        // analyzer 证据归因（role==='tool' 分支永不命中）与价值评估。
-        const rawRole = parsed.message?.role || 'assistant'
-        const role = rawRole === 'toolResult' ? 'tool' : rawRole
+        // 角色归一化：pi 原生 toolResult（工具执行结果）→ 统一 'tool'，否则会被
+        // plugin-validate 白名单降级为 user，污染 FTS 角色过滤、analyzer 证据
+        // 归因（role==='tool' 分支永不命中）与价值评估。
+        // 未收录的新原生角色不静默映射：透传原值交 plugin-validate 兜底
+        // （白名单外降级 user + 警告日志），保持对新格式的可观测性。
+        const rawRole = parsed.message?.role
+        const mapped = rawRole ? PI_ROLE_MAP[rawRole as PiNativeRole] : undefined
+        const role: SessionMessage['role'] = mapped ?? ((rawRole || 'assistant') as SessionMessage['role'])
         let content = ''
         let thought = ''
         const toolCalls: SessionToolCall[] = []
@@ -197,7 +215,7 @@ export class PiPlugin implements SessionPlugin {
 
         messages.push({
           id: parsed.id,
-          role: role as SessionMessage['role'],
+          role,
           content: content || (thought ? `*(Thinking)*\n${thought}` : ''),
           timestamp: parsed.timestamp ? new Date(parsed.timestamp).getTime() : undefined,
           model: parsed.model || parsed.message?.model,
