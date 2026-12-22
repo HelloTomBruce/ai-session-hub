@@ -57,7 +57,12 @@ export const EVALUATOR_SYSTEM_PROMPT = `你是一名资深的 AI 编程会话效
 ---
 
 ### 【输出格式要求】
-必须严格输出标准的 JSON 格式对象（不要包裹任何额外的解释文字），结构定义如下：
+必须严格输出标准的 JSON 格式对象（不要包裹任何额外的解释文字），结构定义如下。
+输出体量约束（防止长会话场景 JSON 被输出长度上限截断）：
+- deductions 最多 5 条（只挑扣分最重的），evidenceSnippet 每条不超过 80 字
+- strengths / bottlenecks / prescriptions 各最多 3 条，每条不超过 40 字
+- taskSummary 不超过 50 字
+结构定义如下：
 {
   "score": 85,
   "grade": "A",
@@ -95,8 +100,17 @@ export const EVALUATOR_SYSTEM_PROMPT = `你是一名资深的 AI 编程会话效
 `
 
 /**
- * 构造用于发送给 LLM 的标准化评估 Payload
+ * 构造用于发送给 LLM 的标准化评估 Payload。
+ *
+ * 超长会话（数千消息）会把 prompt 撑到数 MB，直接被网关以
+ * "Prompt exceeds max length" 400 拒绝（AI 诊断静默回落规则引擎的根因）。
+ * 策略：transcript 设字符预算，超限时保留开头（任务起点）+ 结尾（近期上下文），
+ * 中段以显式标记省略；预算按保守 token 折算（中英混排约 2.5 字符/token），
+ * 默认预算约 9 万 token，低于主流模型 128K 上下文，为输出与系统提示留余量。
  */
+export const EVALUATION_PROMPT_BUDGET_CHARS = 220_000
+export const EVALUATION_PROMPT_HEAD_CHARS = 20_000
+
 export function buildEvaluationPrompt(session: UnifiedSession, messages: SessionMessage[]): string {
   const transcriptLines: string[] = []
 
@@ -123,6 +137,17 @@ export function buildEvaluationPrompt(session: UnifiedSession, messages: Session
     }
   }
 
+  let transcript = transcriptLines.join('\n')
+  if (transcript.length > EVALUATION_PROMPT_BUDGET_CHARS) {
+    const omitted = transcript.length - EVALUATION_PROMPT_BUDGET_CHARS
+    // 尾部优先保留近期上下文；开头保留任务起点，便于 LLM 理解会话目标
+    const head = transcript.slice(0, EVALUATION_PROMPT_HEAD_CHARS)
+    const tailStart = transcript.length - (EVALUATION_PROMPT_BUDGET_CHARS - EVALUATION_PROMPT_HEAD_CHARS)
+    // 从最近的行边界截断，避免把一行 JSON/日志劈成半截误导评分
+    const tail = transcript.slice(tailStart + transcript.slice(tailStart).indexOf('\n') + 1)
+    transcript = `${head}\n\n……[中段约 ${omitted} 字符已截断：会话过长，仅保留任务起点与近期上下文]……\n\n${tail}`
+  }
+
   return `请根据上述【标准评估准则 (Evaluation Rubric)】，对以下具体的会话交互全量轨迹进行严格审计与客观评分：
 
 【会话基本元数据】
@@ -132,7 +157,7 @@ export function buildEvaluationPrompt(session: UnifiedSession, messages: Session
 - 会话交互总轮次: ${messages.length} 消息
 
 【完整会话轨迹 (Transcript)】
-${transcriptLines.join('\n')}
+${transcript}
 `
 }
 

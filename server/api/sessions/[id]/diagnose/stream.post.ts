@@ -1,9 +1,8 @@
 import { logger } from '../../../../utils/logger'
 import { adapterRegistry } from '../../../../utils/adapter-registry'
 import { EVALUATOR_SYSTEM_PROMPT, buildEvaluationPrompt, runDeterministicRubricEvaluation, type AIEvaluationResult } from '@session-hub/analyzer'
-import { streamLLMCompletion } from '@session-hub/llm'
+import { streamLLMCompletion, extractJsonFromLLMText } from '@session-hub/llm'
 import { getLLMProviderSettings } from '../../../../utils/llm-provider-config'
-import { isDiagnosisEnabled } from '../../../../utils/diagnosis-flag'
 import { fileReportStore } from '../../../../utils/diagnosis-service'
 import { indexDiagnosis } from '../../../../utils/diagnosis-index'
 import type { PlatformType } from '../../../../utils/types'
@@ -15,10 +14,6 @@ export default defineEventHandler(async (event) => {
 
   if (!sessionId) {
     throw createError({ statusCode: 400, message: 'Session ID is required' })
-  }
-
-  if (!isDiagnosisEnabled()) {
-    throw createError({ statusCode: 409, message: '诊断功能默认已关闭（HUB_DIAGNOSIS 未开启）。如需使用 AI 效能诊断，请设置环境变量 HUB_DIAGNOSIS=on 后重启服务。' })
   }
 
   const { session, messages } = adapterRegistry.getMessages(platform, sessionId)
@@ -53,13 +48,13 @@ export default defineEventHandler(async (event) => {
         provider.temperature ?? 0.1
       )
 
-      // Parse final JSON result
-      let cleanedJson = fullText.trim()
-      if (cleanedJson.startsWith('```')) {
-        cleanedJson = cleanedJson.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
+      // Parse final JSON result（共享提取器：围栏剥离 + 平衡花括号容错，收敛自统一实现）
+      // 空输出单独报因：推理模型可能把输出预算耗尽在 reasoning_content 上，content 为空
+      if (!fullText.trim()) {
+        throw new Error('AI 返回内容为空（输出预算可能被推理思考耗尽），无法解析诊断结果')
       }
-
-      const parsed: AIEvaluationResult = JSON.parse(cleanedJson)
+      const parsedRaw = extractJsonFromLLMText(fullText)
+      const parsed = parsedRaw as unknown as AIEvaluationResult
       parsed.evaluatedAt = Date.now()
 
       // Persist via injected report store
