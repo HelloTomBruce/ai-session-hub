@@ -59,6 +59,7 @@ const { data: tasksRes, refresh: refreshTasks } = await useFetch<{ success: bool
     offset: page.value * PAGE_SIZE
   }))
 })
+const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
 const tasks = computed(() => tasksRes.value?.tasks ?? [])
 const matched = computed(() => tasksRes.value?.matched ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE)))
@@ -72,10 +73,27 @@ const STATUS_META: Record<string, { label: string, class: string }> = {
   archived: { label: '归档', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500' }
 }
 
-const PRIORITY_META: Record<string, string> = { P0: 'text-red-600 dark:text-red-400', P1: 'text-zinc-600 dark:text-zinc-300', P2: 'text-zinc-400 dark:text-zinc-500' }
-
 function fmt(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+function handleCardDelete(t: { id: string }) {
+  useToast().add({
+    title: `确认删除 ${t.id}？`,
+    description: '删除不可恢复；关联的工作流阶段会标记为悬空。',
+    color: 'warning',
+    actions: [
+      { label: '确认删除', color: 'error', onClick: async () => {
+        try {
+          await rawFetch(`/api/tasks/${t.id}`, { method: 'DELETE', query: { workspacePath } })
+          refreshAll()
+        } catch (err) {
+          useToast().add({ title: '删除失败', description: String(err), color: 'error' })
+        }
+      } },
+      { label: '取消', color: 'neutral' }
+    ]
+  })
 }
 
 function refreshAll() {
@@ -228,7 +246,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
             </p>
           </div>
         </div>
-        <div class="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <div class="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400 shrink-0">
           <span>{{ overview.taskSummary.done }}/{{ overview.taskSummary.total }} 完成</span>
           <UBadge
             v-if="overview.pendingApprovals.length > 0"
@@ -240,13 +258,12 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
           </UBadge>
         </div>
       </div>
-
-      <div class="mt-4 flex flex-wrap gap-1.5 text-[11px]">
+      <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
         <span class="px-2 py-0.5 rounded-full font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">待办 {{ overview.taskSummary.todo }}</span>
-        <span class="px-2 py-0.5 rounded-full font-mono bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">进行中 {{ overview.taskSummary.inProgress }}</span>
-        <span class="px-2 py-0.5 rounded-full font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">审查 {{ overview.taskSummary.review }}</span>
-        <span class="px-2 py-0.5 rounded-full font-mono bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300">阻塞 {{ overview.taskSummary.blocked }}</span>
-        <span class="px-2 py-0.5 rounded-full font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">完成 {{ overview.taskSummary.done }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-blue-50/80 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">进行中 {{ overview.taskSummary.inProgress }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-amber-50/80 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">审查 {{ overview.taskSummary.review }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-red-50/80 dark:bg-red-950/60 text-red-700 dark:text-red-300">阻塞 {{ overview.taskSummary.blocked }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-emerald-50/80 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">完成 {{ overview.taskSummary.done }}</span>
         <span class="px-2 py-0.5 rounded-full font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500">归档 {{ overview.taskSummary.archived }}</span>
       </div>
     </div>
@@ -256,9 +273,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
         v-for="item in tabs"
         :key="item.value"
         class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
-        :class="tab === item.value
-          ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
-          : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'"
+        :class="tab === item.value ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'"
         @click="tab = item.value"
       >
         <UIcon
@@ -270,7 +285,10 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
     </div>
 
     <!-- 任务 -->
-    <div v-if="tab === 'tasks'">
+    <div
+      v-if="tab === 'tasks'"
+      class="space-y-3"
+    >
       <div class="flex items-center gap-2 mb-3">
         <USelect
           v-model="statusFilter"
@@ -280,140 +298,101 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
         />
         <span class="text-xs text-zinc-400">{{ tasks.length }} 个任务</span>
       </div>
-      <div class="space-y-2">
-        <div
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <TasksTaskCard
           v-for="t in tasks"
-          :key="t.id"
-          class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-sm transition-all"
-          @click="selectedTaskId = t.id"
-        >
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-mono text-xs text-zinc-400">{{ t.id }}</span>
-                <span
-                  class="px-1.5 py-0.5 rounded text-[11px] font-medium"
-                  :class="STATUS_META[t.status]?.class"
-                >{{ STATUS_META[t.status]?.label ?? t.status }}</span>
-                <span
-                  class="text-[11px] font-semibold"
-                  :class="PRIORITY_META[t.priority]"
-                >{{ t.priority }}</span>
-                <span
-                  v-for="tag in t.tags"
-                  :key="tag"
-                  class="text-[11px] text-zinc-400"
-                >#{{ tag }}</span>
-              </div>
-              <p class="mt-1 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                {{ t.title }}
-              </p>
-              <div
-                v-if="t.claim"
-                class="mt-1 text-[11px] text-zinc-400"
-              >
-                {{ t.claim.owner }} 认领中 · 租约至 {{ fmt(t.claim.leaseUntil) }}
-              </div>
-              <div
-                v-if="(t.decisionLog?.length ?? 0) > 0"
-                class="mt-1 text-[11px] text-zinc-400"
-              >
-                {{ t.decisionLog!.length }} 条决策 · {{ t.conclusions?.length ?? 0 }} 条结论
-              </div>
-            </div>
-            <div class="text-[11px] text-zinc-400 whitespace-nowrap">
-              {{ fmt(t.updatedAt) }}
-            </div>
-          </div>
-        </div>
-        <p
-          v-if="tasks.length === 0"
-          class="text-center text-sm text-zinc-400 py-10"
-        >
-          没有任务
-        </p>
-
-        <div
-          v-if="pageCount > 1"
-          class="flex items-center justify-between mt-4 px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs"
-        >
-          <span class="text-xs text-zinc-500 dark:text-zinc-400">
-            第 {{ page * PAGE_SIZE + 1 }}–{{ page * PAGE_SIZE + tasks.length }} 条 / 共 {{ matched }} 条
-          </span>
-          <div class="flex items-center gap-2">
-            <span class="text-xs text-zinc-400 font-mono">{{ page + 1 }} / {{ pageCount }}</span>
-            <UButton
-              icon="i-lucide-chevron-left"
-              color="neutral"
-              size="xs"
-              variant="outline"
-              :disabled="page === 0"
-              @click="page--"
-            />
-            <UButton
-              icon="i-lucide-chevron-right"
-              color="neutral"
-              size="xs"
-              variant="outline"
-              :disabled="page >= pageCount - 1"
-              @click="page++"
-            />
-          </div>
+          :key="t.id + t.updatedAt"
+          :task="{ ...t, workspacePath }"
+          @open="selectedTaskId = t.id"
+          @edit="selectedTaskId = t.id"
+          @delete="handleCardDelete(t)"
+        />
+      </div>
+      <p
+        v-if="tasks.length === 0"
+        class="text-center text-sm text-zinc-400 py-10"
+      >
+        没有任务
+      </p>
+      <div
+        v-if="pageCount > 1"
+        class="flex items-center justify-between mt-4 px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs"
+      >
+        <span class="text-xs text-zinc-500 dark:text-zinc-400">第 {{ page * 50 + 1 }}–{{ page * 50 + tasks.length }} 条 / 共 {{ matched }} 条</span>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-zinc-400 font-mono">{{ page + 1 }} / {{ pageCount }}</span>
+          <UButton
+            icon="i-lucide-chevron-left"
+            color="neutral"
+            size="xs"
+            variant="outline"
+            :disabled="page === 0"
+            @click="page--"
+          />
+          <UButton
+            icon="i-lucide-chevron-right"
+            color="neutral"
+            size="xs"
+            variant="outline"
+            :disabled="page >= pageCount - 1"
+            @click="page++"
+          />
         </div>
       </div>
     </div>
 
     <!-- 批红审批 -->
-    <div v-else-if="tab === 'approvals'">
+    <div
+      v-else-if="tab === 'approvals'"
+      class="space-y-3"
+    >
       <div
         v-if="overview && overview.pendingApprovals.length === 0"
         class="text-center text-sm text-zinc-400 py-10"
       >
         没有待批红的审批
       </div>
-      <div class="space-y-3">
-        <div
-          v-for="pa in overview?.pendingApprovals ?? []"
-          :key="pa.taskId + pa.approvals[0]?.id"
-          class="rounded-xl border border-amber-200/80 dark:border-amber-900/80 bg-amber-50/50 dark:bg-amber-950/30 p-4 shadow-xs"
+      <div
+        v-for="pa in overview?.pendingApprovals ?? []"
+        :key="pa.taskId + pa.approvals[0]?.id"
+        class="rounded-xl border border-amber-200/80 dark:border-amber-900/80 bg-amber-50/50 dark:bg-amber-950/30 p-4 shadow-xs"
+      >
+        <div class="flex items-center gap-2 mb-2">
+          <UIcon
+            name="i-lucide-stamp"
+            class="w-4 h-4 text-amber-600 dark:text-amber-400"
+          />
+          <span class="font-mono text-xs text-zinc-400">{{ pa.taskId }}</span>
+          <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ pa.approvals[0]?.title }}</span>
+        </div>
+        <p
+          v-if="pa.approvals[0]?.detail"
+          class="text-xs text-zinc-500 dark:text-zinc-400 mb-3 whitespace-pre-wrap"
         >
-          <div class="flex items-center gap-2 mb-2">
-            <UIcon
-              name="i-lucide-stamp"
-              class="w-4 h-4 text-amber-600 dark:text-amber-400"
-            />
-            <span class="font-mono text-xs text-zinc-400">{{ pa.taskId }}</span>
-            <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ pa.approvals[0]?.title }}</span>
-          </div>
-          <p
-            v-if="pa.approvals[0]?.detail"
-            class="text-xs text-zinc-500 dark:text-zinc-400 mb-3 whitespace-pre-wrap"
+          {{ pa.approvals[0]!.detail }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            v-for="opt in pa.approvals[0]?.options ?? []"
+            :key="opt.id"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-check"
+            :loading="resolvingId === pa.approvals[0]?.id"
+            @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, opt.id, true)"
           >
-            {{ pa.approvals[0]!.detail }}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              v-for="opt in pa.approvals[0]?.options ?? []"
-              :key="opt.id"
-              icon="i-lucide-check"
-              color="neutral"
-              size="xs"
-              variant="outline"
-              :loading="resolvingId === pa.approvals[0]?.id"
-              @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, opt.id, true)"
-            >
-              批准：{{ opt.label }}
-            </UButton>
-            <UButton
-              icon="i-lucide-x"
-              color="error"
-              size="xs"
-              variant="outline"
-              @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, undefined, false)"
-            >
-              驳回
-            </UButton>
-          </div>
+            批准：{{ opt.label }}
+          </UButton>
+          <UButton
+            size="xs"
+            color="error"
+            variant="outline"
+            icon="i-lucide-x"
+            @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, undefined, false)"
+          >
+            驳回
+          </UButton>
         </div>
       </div>
     </div>
@@ -434,7 +413,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
             class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-3 shadow-xs"
             :class="d.supersededBy ? 'opacity-50' : ''"
           >
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
               <span class="font-mono text-[11px] text-zinc-400">{{ d.id }}</span>
               <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ d.title }}</span>
               <UBadge
@@ -511,18 +490,16 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
           v-for="s in overview?.sessions.recent ?? []"
           :key="s.sessionId"
           :to="`/sessions/${s.sessionId}?cli=${s.platform}`"
-          class="block rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-sm transition-all"
+          class="block rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs hover:border-zinc-400 dark:hover:border-zinc-600 transition-all"
         >
           <div class="flex items-center justify-between gap-3">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <UBadge
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                >{{ s.platform }}</UBadge>
-                <span class="text-sm text-zinc-900 dark:text-zinc-100 truncate">{{ s.title || s.sessionId }}</span>
-              </div>
+            <div class="flex items-center gap-2 min-w-0">
+              <UBadge
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >{{ s.platform }}</UBadge>
+              <span class="text-sm text-zinc-900 dark:text-zinc-100 truncate">{{ s.title || s.sessionId }}</span>
             </div>
             <span class="text-[11px] text-zinc-400 whitespace-nowrap">{{ fmt(s.updatedAt) }}</span>
           </div>
@@ -536,12 +513,15 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
       </div>
     </div>
 
-    <!-- 工作流（W1 只读） -->
-    <div v-else-if="tab === 'workflows'">
+    <!-- 工作流 -->
+    <div
+      v-else-if="tab === 'workflows'"
+      class="space-y-4"
+    >
       <div
         v-for="wf in workflows"
         :key="wf.id"
-        class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-4 mb-4 shadow-xs"
+        class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-4 shadow-xs"
       >
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-2">
@@ -607,7 +587,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
         还没有工作流——让 agent 用 workflow 工具的 create action 建立多阶段接力
       </p>
 
-      <!-- Run 列表（W3：确认/暂停/恢复/取消） -->
+      <!-- Run 列表 -->
       <div
         v-for="r in runs"
         :key="r.id"
@@ -694,6 +674,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
       :task-id="selectedTaskId"
       :workspace-path="workspacePath"
       @close="selectedTaskId = null"
+      @changed="refreshAll()"
     />
   </div>
 </template>
