@@ -326,17 +326,20 @@ const tabs = [
             <UButton
               v-for="opt in pa.approvals[0]?.options ?? []"
               :key="opt.id"
+              icon="i-lucide-check"
+              color="neutral"
               size="xs"
-              :variant="opt.id === 'opt-1' ? 'solid' : 'subtle'"
+              variant="outline"
               :loading="resolvingId === pa.approvals[0]?.id"
               @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, opt.id, true)"
             >
               批准：{{ opt.label }}
             </UButton>
             <UButton
-              size="xs"
+              icon="i-lucide-x"
               color="error"
-              variant="ghost"
+              size="xs"
+              variant="outline"
               @click="resolveApproval(workspacePath, pa.taskId, pa.approvals[0]!.id, undefined, false)"
             >
               驳回
