@@ -2,7 +2,8 @@
  * ContextPack 组装（RFC-003 §13.3）：跨工具交接的通用语言。
  * 组装顺序固定，超预算逐段截断（保留头部）；围栏声明覆盖不可信段。
  */
-import { getProjectById, getTask } from '../task-service/store'
+import { getTask } from '../task-service/store'
+import { getProjectById } from '../task-service/projects-store'
 import { recallMemoriesForContext } from './context-recall'
 import { getWorkflowStageStates } from './store'
 import type { Workflow, WorkflowStage } from './types'

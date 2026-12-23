@@ -9,13 +9,8 @@ import path from 'node:path'
 import { getHubDb } from '../db'
 import { logger } from '../logger'
 import { isTaskReady } from '../task-service/pipeline'
-import {
-  createTask,
-  ensureProjectForWorkspace,
-  getProjectById,
-  getTask,
-  listTasks
-} from '../task-service/store'
+import { createTask, getTask, listTasks } from '../task-service/store'
+import { ensureProjectForWorkspace, getProjectById } from '../task-service/projects-store'
 import type { ProjectTask } from '../task-service/types'
 import type { CreateWorkflowInput, Workflow, WorkflowStage, WorkflowStageState } from './types'
 

@@ -22,7 +22,6 @@ import { parseMemoryRow } from './memory-types'
 const memoryWriteChains = new Map<string, Promise<unknown>>()
 
 /** 分词实现位于 recall-ranking.ts（纯排序模块）；此处 re-export 保持既有引用方兼容 */
-export { tokenizeRecallQuery } from './recall-ranking'
 
 export async function withMemoryWriteLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = memoryWriteChains.get(key) ?? Promise.resolve()

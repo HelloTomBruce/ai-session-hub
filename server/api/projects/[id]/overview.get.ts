@@ -1,4 +1,4 @@
-import { getProjectById } from '../../../utils/task-service/store'
+import { getProjectById } from '../../../utils/task-service/projects-store'
 import { getProjectOverview } from '../../../utils/task-service/overview'
 
 /** 项目进展速览：任务分布/pending 审批/最近决策/相关会话 */

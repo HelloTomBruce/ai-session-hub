@@ -11,7 +11,7 @@
  */
 import { getHubDb } from '../db'
 import { logger } from '../logger'
-import { createProject, getProjectByPath, listProjects } from './store'
+import { createProject, getProjectByPath, listProjects } from './projects-store'
 import os from 'node:os'
 import path from 'node:path'
 

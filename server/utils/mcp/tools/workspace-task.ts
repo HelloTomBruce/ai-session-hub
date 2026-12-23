@@ -11,32 +11,8 @@
  */
 import path from 'node:path'
 import { mcpLogger } from '../../mcp-logger'
-import {
-  ClaimConflictError,
-  addConclusion,
-  addDecision,
-  addTraceRef,
-  archiveTask,
-  claimTask,
-  createProject,
-  createTask,
-  createTasks,
-  deleteTask,
-  ensureProjectForWorkspace,
-  exportSummaryReport,
-  getProjectById,
-  getProjectByPath,
-  getReadyTasksForScope,
-  getHistory,
-  getTask,
-  listDecisions,
-  listProjects,
-  listTasks,
-  releaseTask,
-  requestApproval,
-  supersedeDecision,
-  updateTask
-} from '../../task-service/store'
+import { ClaimConflictError, addConclusion, addDecision, addTraceRef, archiveTask, claimTask, createTask, createTasks, deleteTask, exportSummaryReport, getReadyTasksForScope, getHistory, getTask, listDecisions, listTasks, releaseTask, requestApproval, supersedeDecision, updateTask } from '../../task-service/store'
+import { createProject, ensureProjectForWorkspace, getProjectById, getProjectByPath, listProjects } from '../../task-service/projects-store'
 import { getProjectOverview } from '../../task-service/overview'
 import { toTaskSummary } from '../../task-service/task-summary'
 import type { normalizeRunTarget, Project, ProjectTask, TaskStatus } from '../../task-service/types'

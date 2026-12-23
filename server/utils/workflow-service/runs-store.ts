@@ -4,7 +4,7 @@
 import crypto from 'node:crypto'
 import { getHubDb } from '../db'
 import { logger } from '../logger'
-import { getProjectById } from '../task-service/store'
+import { getProjectById } from '../task-service/projects-store'
 import { getWorkflowById } from './store'
 import type { Workflow, WorkflowStage } from './types'
 

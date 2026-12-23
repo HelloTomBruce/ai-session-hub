@@ -12,8 +12,11 @@ import type { TaskEvent } from '../../server/utils/task-service/events'
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'task-store-test-'))
 process.env.HUB_HOME = tmpHome
 
-const { createTask, createTasks, listTasks, getTask, updateTask, claimTask, releaseTask, addConclusion, addDecision, supersedeDecision, requestApproval, resolveApproval, addTraceRef, archiveTask, deleteTask, listProjects, getProjectByPath, ensureProjectForWorkspace, ClaimConflictError } = await import(
+const { createTask, createTasks, listTasks, getTask, updateTask, claimTask, releaseTask, addConclusion, addDecision, supersedeDecision, requestApproval, resolveApproval, addTraceRef, archiveTask, deleteTask, ClaimConflictError } = await import(
   '../../server/utils/task-service/store'
+)
+const { listProjects, getProjectByPath, ensureProjectForWorkspace } = await import(
+  '../../server/utils/task-service/projects-store'
 )
 const { onTaskEvent, clearTaskEventListenersForTest } = await import(
   '../../server/utils/task-service/events'

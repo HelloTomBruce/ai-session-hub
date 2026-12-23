@@ -1,4 +1,4 @@
-import { getProjectById, updateProject } from '../../utils/task-service/store'
+import { getProjectById, updateProject } from '../../utils/task-service/projects-store'
 import { optionalString, optionalBool } from '../../utils/validate'
 
 /** 更新项目（名称/描述/归档） */

@@ -1,4 +1,4 @@
-import { createProject, getProjectByPath } from '../../utils/task-service/store'
+import { createProject, getProjectByPath } from '../../utils/task-service/projects-store'
 import { requireString, optionalString } from '../../utils/validate'
 
 /** 创建项目 */

@@ -1,4 +1,4 @@
-import { listProjects } from '../../utils/task-service/store'
+import { listProjects } from '../../utils/task-service/projects-store'
 import { requireString } from '../../utils/validate'
 
 /** 按会话 cwd 反查所属项目（最长前缀匹配 root_path，供会话详情页项目徽标用） */

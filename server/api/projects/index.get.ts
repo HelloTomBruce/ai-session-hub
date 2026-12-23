@@ -1,4 +1,5 @@
-import { getProjectTaskSummaries, listProjects } from '../../utils/task-service/store'
+import { getProjectTaskSummaries } from '../../utils/task-service/store'
+import { listProjects } from '../../utils/task-service/projects-store'
 
 /**
  * 项目列表（含任务状态分布聚合，单条 GROUP BY）。

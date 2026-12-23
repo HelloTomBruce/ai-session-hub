@@ -12,7 +12,7 @@ process.env.HUB_HOME = tmpHome
 
 const { getHubDb } = await import('../../server/utils/db')
 const { syncProjectsFromSessions } = await import('../../server/utils/task-service/project-discovery')
-const { getProjectByPath } = await import('../../server/utils/task-service/store')
+const { getProjectByPath } = await import('../../server/utils/task-service/projects-store')
 
 const home = os.homedir()
 const REPO_A = path.join(tmpHome, 'repo-a')

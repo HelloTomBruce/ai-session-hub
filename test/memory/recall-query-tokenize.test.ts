@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { tokenizeRecallQuery } from '../../server/utils/memory-service'
+import { tokenizeRecallQuery } from '../../server/utils/recall-ranking'
 
 // 回归背景：召回 query 曾按整串 substring 匹配，"Grafeo 锁" 这类多词自然语言查询
 // 因要求整串连续出现而必然落空（召回返回 0 条）。分词后任一词元命中即保留。

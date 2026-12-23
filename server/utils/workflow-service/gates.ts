@@ -14,7 +14,8 @@
  * 保证监听器常驻；测试直接调 registerWorkflowGateListeners()。
  */
 import { onTaskEvent } from '../task-service/events'
-import { getProjectByPath, getTask, requestApproval } from '../task-service/store'
+import { getTask, requestApproval } from '../task-service/store'
+import { getProjectByPath } from '../task-service/projects-store'
 import { logger } from '../logger'
 import { listWorkflows, updateWorkflowStatus } from './store'
 import type { Workflow, WorkflowStage } from './types'

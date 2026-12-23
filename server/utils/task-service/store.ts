@@ -146,14 +146,9 @@ function stripScope(task: ScopedTask): ProjectTask {
 // 项目函数已拆至 projects-store.ts；此处转导出保持既有 import 路径兼容
 // ---------------------------------------------------------------------------
 
-export {
-  createProject,
-  getProjectByPath,
-  getProjectById,
-  listProjects,
-  updateProject,
-  ensureProjectForWorkspace
-} from './projects-store'
+// 项目函数已拆至 projects-store.ts（真实导出来源）；
+// 不再转导出——Nuxt server utils 自动导入按文件注册导出名，转导出会造成重复导入警告。
+// 调用方请直接 import from './projects-store'
 
 // ---------------------------------------------------------------------------
 // 项目（最小集，M3 扩展 REST/overview）

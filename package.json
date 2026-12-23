@@ -50,7 +50,13 @@
     "playwright": "^1.63.0",
     "tsx": "^4.23.13",
     "typescript": "^6.0.3",
-    "vue-tsc": "^3.3.11"
+    "vue-tsc": "^3.3.11",
+    "@types/node": "^22.20.3"
   },
-  "packageManager": "pnpm@11.24.0"
+  "packageManager": "pnpm@11.24.0",
+  "pnpm": {
+    "overrides": {
+      "@types/node": "^22.20.3"
+    }
+  }
 }

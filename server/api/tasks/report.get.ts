@@ -1,4 +1,5 @@
-import { exportSummaryReport, getProjectById } from '../../utils/task-service/store'
+import { exportSummaryReport } from '../../utils/task-service/store'
+import { getProjectById } from '../../utils/task-service/projects-store'
 import { optionalString } from '../../utils/validate'
 
 /** query 逗号串 → 合法 sections 数组 */

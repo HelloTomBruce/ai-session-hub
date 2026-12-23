@@ -14,10 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { getHubDb } from '../server/utils/db'
-import {
-  createProject,
-  getProjectByPath
-} from '../server/utils/task-service/store'
+import { createProject, getProjectByPath } from '../server/utils/task-service/projects-store'
 
 interface PluginTaskLike {
   id: string

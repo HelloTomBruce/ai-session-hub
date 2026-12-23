@@ -1,4 +1,4 @@
-import { getProjectByPath, listProjects } from '../../utils/task-service/store'
+import { getProjectByPath, listProjects } from '../../utils/task-service/projects-store'
 import { listWorkflows, getWorkflowStageStates } from '../../utils/workflow-service/store'
 import { optionalString } from '../../utils/validate'
 
