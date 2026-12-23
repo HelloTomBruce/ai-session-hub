@@ -132,26 +132,6 @@ interface RunView {
   finishedAt?: string
   stages?: Array<{ stageId: string, taskId: string, status: string, executor?: string, sessionId?: string, lastError?: string }>
 }
-const { data: runRes, refresh: refreshRuns } = await useFetch<{ success: boolean, runs: RunView[] }>('/api/runs', {
-  query: computed(() => ({ workflowId: workflows.value.map(w => w.id).join(',') || 'none' }))
-})
-const runs = computed(() => (runRes.value?.runs ?? []).filter(r => workflows.value.some(w => w.id === r.workflowId)))
-
-async function runAction(action: 'confirm' | 'pause' | 'resume' | 'cancel', runId: string) {
-  try {
-    await $fetch(`/api/runs/${runId}/${action}`, { method: 'POST' })
-    toast.add({ title: `Run ${runId} → ${action}`, color: 'success' })
-    refreshRuns()
-    refreshOverview()
-  } catch (err) {
-    toast.add({ title: `${action} 失败`, description: err instanceof Error ? err.message : String(err), color: 'error' })
-  }
-}
-
-function runStatusLabel(status: string): string {
-  return { 'pending-confirm': '待确认', 'running': '运行中', 'paused': '已暂停', 'blocked': '阻塞', 'done': '已完成', 'failed': '失败', 'cancelled': '已取消' }[status] ?? status
-}
-
 // 工作流（W1 只读视图）
 interface WorkflowView {
   id: string
@@ -172,6 +152,26 @@ const { data: wfRes } = await useFetch<{ success: boolean, workflows: WorkflowVi
   query: computed(() => ({ projectId }))
 })
 const workflows = computed(() => wfRes.value?.workflows ?? [])
+
+const { data: runRes, refresh: refreshRuns } = await useFetch<{ success: boolean, runs: RunView[] }>('/api/runs', {
+  query: computed(() => ({ workflowId: workflows.value.map(w => w.id).join(',') || 'none' }))
+})
+const runs = computed(() => (runRes.value?.runs ?? []).filter(r => workflows.value.some(w => w.id === r.workflowId)))
+
+async function runAction(action: 'confirm' | 'pause' | 'resume' | 'cancel', runId: string) {
+  try {
+    await $fetch(`/api/runs/${runId}/${action}`, { method: 'POST' })
+    toast.add({ title: `Run ${runId} → ${action}`, color: 'success' })
+    refreshRuns()
+    refreshOverview()
+  } catch (err) {
+    toast.add({ title: `${action} 失败`, description: err instanceof Error ? err.message : String(err), color: 'error' })
+  }
+}
+
+function runStatusLabel(status: string): string {
+  return { 'pending-confirm': '待确认', 'running': '运行中', 'paused': '已暂停', 'blocked': '阻塞', 'done': '已完成', 'failed': '失败', 'cancelled': '已取消' }[status] ?? status
+}
 
 const STAGE_DOT: Record<string, string> = {
   done: 'bg-emerald-500',
