@@ -27,6 +27,7 @@ import {
   getProjectById,
   getProjectByPath,
   getReadyTasksForScope,
+  getHistory,
   getTask,
   listDecisions,
   listProjects,
@@ -36,7 +37,6 @@ import {
   supersedeDecision,
   updateTask
 } from '../../task-service/store'
-import { syncProjectsFromSessions } from '../../task-service/project-discovery'
 import { getProjectOverview } from '../../task-service/overview'
 import { toTaskSummary } from '../../task-service/task-summary'
 import type { normalizeRunTarget, Project, ProjectTask, TaskStatus } from '../../task-service/types'
@@ -556,7 +556,7 @@ async function dispatch(action: Action, args: Record<string, unknown>): Promise<
   }
 
   if (action === 'get_task_history') {
-    const checkpoints = (getTask(workspacePath, taskId)?.history ?? [])
+    const checkpoints = (getHistory(workspacePath, taskId) ?? [])
       .filter((cp) => {
         const filters = (optionalString(args, 'field') ?? '').split(',').map(f => f.trim().toLowerCase()).filter(Boolean)
         if (filters.length > 0) {

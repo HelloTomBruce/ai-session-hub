@@ -1,19 +1,16 @@
-import { listProjects, listTasks } from '../../utils/task-service/store'
-import { syncProjectsFromSessions } from '../../utils/task-service/project-discovery'
-import { optionalBool } from '../../utils/validate'
+import { getProjectTaskSummaries, listProjects } from '../../utils/task-service/store'
 
-/** 项目列表（含任务状态分布聚合）；默认先从会话 cwd 自动识别补建项目 */
-export default defineEventHandler((event) => {
-  const q = getQuery(event)
-  if (optionalBool(q.sync, 'sync') !== false) {
-    syncProjectsFromSessions({ minSessions: 2 })
-  }
+/**
+ * 项目列表（含任务状态分布聚合，单条 GROUP BY）。
+ * 不做会话识别副作用——识别走 POST /api/projects/discover（显式/前端按钮/启动钩子）。
+ */
+export default defineEventHandler(() => {
   const projects = listProjects({ includeArchived: true })
+  const summaries = getProjectTaskSummaries()
   return {
     success: true,
-    projects: projects.map((p) => {
-      const { summary } = listTasks({ projectId: p.id }, { limit: 1 })
-      return { ...p, taskSummary: summary }
-    })
+    projects: projects.map(p => ({ ...p, taskSummary: summaries[p.id] ?? {
+      total: 0, todo: 0, inProgress: 0, review: 0, done: 0, blocked: 0, archived: 0
+    } }))
   }
 })

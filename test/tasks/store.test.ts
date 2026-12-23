@@ -183,6 +183,38 @@ test('createTasks 批量创建', () => {
   assert.equal(linked.dependsOn![0], created[0]!.id)
 })
 
+test('deleteTask 触发 deleted 事件（RFC-003 调度器依赖）', async () => {
+  const events: TaskEvent[] = []
+  onTaskEvent((e) => events.push(e))
+  const t = createTask(WS, { title: 'to be deleted' })
+  assert.equal(deleteTask(WS, t.id), true)
+  assert.ok(events.some(e => e.type === 'deleted' && e.taskId === t.id), '删除必须发 deleted 事件')
+})
+
+test('getProjectTaskSummaries 单条聚合', async () => {
+  const { getProjectTaskSummaries } = await import('../../server/utils/task-service/store')
+  const project = getProjectByPath(WS)!
+  const summary = getProjectTaskSummaries()[project.id]
+  assert.ok(summary)
+  assert.equal(summary.total > 0, true)
+  assert.equal(
+    summary.total,
+    summary.todo + summary.inProgress + summary.review + summary.done + summary.blocked + summary.archived,
+    '各状态计数之和等于总数'
+  )
+})
+
+test('getHistory 输出快照截断（240 上限下沉 store）', async () => {
+  const { getHistory } = await import('../../server/utils/task-service/store')
+  const t = createTask(WS, { title: 'trunc', description: 'x'.repeat(500) })
+  updateTask(WS, t.id, { description: 'y'.repeat(500) })
+  const hist = getHistory(WS, t.id) ?? []
+  assert.ok(hist.length > 0)
+  for (const h of hist) {
+    assert.ok(h.from.length <= 241 && h.to.length <= 241, '快照必须截断到 240+省略号')
+  }
+})
+
 test('ensureProjectForWorkspace 幂等 + listProjects', () => {
   const p1 = ensureProjectForWorkspace(WS)
   const p2 = ensureProjectForWorkspace(WS)

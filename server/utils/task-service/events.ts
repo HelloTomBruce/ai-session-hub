@@ -19,6 +19,7 @@ export type TaskEvent
   = | ({ type: 'created' } & TaskEventData)
     | ({ type: 'updated', field: string } & TaskEventData)
     | ({ type: 'done' } & TaskEventData)
+    | ({ type: 'deleted' } & TaskEventData)
     | ({ type: 'approval-resolved', approved: boolean, optionId?: string } & TaskEventData)
 
 type TaskEventListener = (event: TaskEvent) => void

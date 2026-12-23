@@ -7,10 +7,8 @@
  * - 认领租约惰性过期（读路径判定，无定时器）
  * - append-only 日志（决策/检查点/审批/结论）为 JSON 列，保持与插件 types 同构
  */
-import crypto from 'node:crypto'
-import path from 'node:path'
-import { getHubDb } from '../db'
-import { logger } from '../logger'
+import { db, normalizePath, nowIso, shortHash } from './shared'
+import { ensureProjectForWorkspace, getProjectByPath } from './projects-store'
 import { emitTaskEvent } from './events'
 import {
   computeSummary,
@@ -24,7 +22,6 @@ import { normalizeRunTarget } from './types'
 import type {
   ApprovalRequest,
   DecisionRecord,
-  Project,
   ProjectTask,
   RunTarget,
   SummaryReportOptions,
@@ -146,151 +143,21 @@ function stripScope(task: ScopedTask): ProjectTask {
 }
 
 // ---------------------------------------------------------------------------
-// 连接获取
+// 项目函数已拆至 projects-store.ts；此处转导出保持既有 import 路径兼容
 // ---------------------------------------------------------------------------
 
-function db() {
-  const conn = getHubDb()
-  if (!conn) throw new Error('[task-service] SQLite 连接不可用（getHubDb 返回 null）')
-  return conn
-}
-
-function normalizePath(p: string): string {
-  return path.resolve(p)
-}
+export {
+  createProject,
+  getProjectByPath,
+  getProjectById,
+  listProjects,
+  updateProject,
+  ensureProjectForWorkspace
+} from './projects-store'
 
 // ---------------------------------------------------------------------------
 // 项目（最小集，M3 扩展 REST/overview）
 // ---------------------------------------------------------------------------
-
-function nowIso(): string {
-  return new Date().toISOString()
-}
-
-function shortHash(text: string): string {
-  return crypto.createHash('sha256').update(text).digest('hex').slice(0, 8)
-}
-
-export function createProject(input: {
-  name: string
-  rootPath: string
-  description?: string
-  source?: 'auto' | 'manual'
-}): Project {
-  const rootPath = normalizePath(input.rootPath)
-  const conn = db()
-  const existing = getProjectByPath(rootPath)
-  if (existing) return existing
-  const now = nowIso()
-  const project: Project = {
-    id: `proj-${shortHash(rootPath)}`,
-    name: input.name.trim() || path.basename(rootPath) || 'root',
-    rootPath,
-    description: input.description,
-    status: 'active',
-    createdAt: now,
-    updatedAt: now
-  }
-  conn
-    .prepare(
-      `INSERT INTO projects (id, name, root_path, description, status, created_at, updated_at)
-       VALUES (@id, @name, @rootPath, @description, @status, @createdAt, @updatedAt)`
-    )
-    .run({
-      id: project.id,
-      name: project.name,
-      rootPath: project.rootPath,
-      description: project.description ?? '',
-      status: project.status,
-      createdAt: project.createdAt,
-      updatedAt: project.updatedAt
-    })
-  logger.info(`[task-service] project created ${project.id} (${project.rootPath})`)
-  return project
-}
-
-interface ProjectRow {
-  id: string
-  name: string
-  root_path: string
-  description: string | null
-  status: string
-  source?: string
-  created_at: string
-  updated_at: string
-}
-
-function rowToProject(row: ProjectRow): Project {
-  return {
-    id: row.id,
-    name: row.name,
-    rootPath: row.root_path,
-    description: row.description || undefined,
-    status: row.status === 'archived' ? 'archived' : 'active',
-    source: row.source === 'auto' ? 'auto' : 'manual',
-    createdAt: row.created_at,
-    updatedAt: row.updated_at
-  }
-}
-
-export function getProjectByPath(rootPath: string): Project | undefined {
-  const row = db()
-    .prepare(`SELECT * FROM projects WHERE root_path = ?`)
-    .get(normalizePath(rootPath)) as ProjectRow | undefined
-  return row ? rowToProject(row) : undefined
-}
-
-export function getProjectById(id: string): Project | undefined {
-  const row = db().prepare(`SELECT * FROM projects WHERE id = ?`).get(id) as ProjectRow | undefined
-  return row ? rowToProject(row) : undefined
-}
-
-/** 更新项目（名称/描述/归档） */
-export function updateProject(
-  id: string,
-  patch: { name?: string, description?: string, status?: 'active' | 'archived' }
-): Project {
-  const conn = db()
-  const row = conn.prepare(`SELECT * FROM projects WHERE id = ?`).get(id) as ProjectRow | undefined
-  if (!row) throw new Error(`Project ${id} not found`)
-  const next: Project = {
-    ...rowToProject(row),
-    ...(patch.name !== undefined ? { name: patch.name } : {}),
-    ...(patch.description !== undefined ? { description: patch.description } : {}),
-    ...(patch.status !== undefined ? { status: patch.status } : {}),
-    updatedAt: nowIso()
-  }
-  conn
-    .prepare(`UPDATE projects SET name = @name, description = @description, status = @status, updated_at = @updated_at WHERE id = @id`)
-    .run({
-      id: next.id,
-      name: next.name,
-      description: next.description ?? '',
-      status: next.status,
-      updated_at: next.updatedAt
-    })
-  return next
-}
-
-export function listProjects(opts?: { includeArchived?: boolean }): Project[] {
-  const rows = db()
-    .prepare(
-      opts?.includeArchived === false
-        ? `SELECT * FROM projects WHERE status = 'active' ORDER BY updated_at DESC`
-        : `SELECT * FROM projects ORDER BY updated_at DESC`
-    )
-    .all() as ProjectRow[]
-  return rows.map(rowToProject)
-}
-
-/**
- * 按工作区路径拿项目：存在即返回，不存在按 basename 建项目（幂等）。
- * 迁移与 store 内部使用——对 agent 不静默建项目（工具层自行提示）。
- */
-export function ensureProjectForWorkspace(workspacePath: string): Project {
-  const rootPath = normalizePath(workspacePath)
-  return getProjectByPath(rootPath) ?? createProject({ name: path.basename(rootPath), rootPath })
-}
 
 // ---------------------------------------------------------------------------
 // 任务读取
@@ -419,6 +286,31 @@ export function listTasks(
   }
 }
 
+/**
+ * 全部项目的任务状态分布聚合（单条 GROUP BY，修复项目列表 N+1）。
+ * 返回 projectId → WorkspaceTasksSummary；未挂项目的任务归入空串键。
+ */
+export function getProjectTaskSummaries(): Record<string, import('./types').WorkspaceTasksSummary> {
+  const rows = db()
+    .prepare(`SELECT project_id, status, COUNT(*) AS n FROM tasks GROUP BY project_id, status`)
+    .all() as Array<{ project_id: string | null, status: string, n: number }>
+  const result: Record<string, import('./types').WorkspaceTasksSummary> = {}
+  for (const row of rows) {
+    const key = row.project_id ?? ''
+    const summary = result[key] ?? {
+      total: 0, todo: 0, inProgress: 0, review: 0, done: 0, blocked: 0, archived: 0
+    }
+    const statusMap: Record<string, 'todo' | 'inProgress' | 'review' | 'done' | 'blocked' | 'archived'> = {
+      todo: 'todo', in_progress: 'inProgress', review: 'review', done: 'done', blocked: 'blocked', archived: 'archived'
+    }
+    const statusKey = statusMap[row.status]
+    if (statusKey) summary[statusKey] = row.n
+    summary.total += row.n
+    result[key] = summary
+  }
+  return result
+}
+
 export function getReadyTasksForScope(
   scope: { workspacePath?: string, projectId?: string },
   opts?: { owner?: string }
@@ -432,8 +324,19 @@ export function getTask(workspacePath: string, taskId: string): ProjectTask | un
   return task ? stripScope(task) : undefined
 }
 
+/** 检查点快照截断上限（240 字符）：数据不变量，所有出口（REST/MCP）一致 */
+export const HISTORY_SNAPSHOT_MAX_CHARS = 240
+
+function truncateSnapshot(v: string): string {
+  return v.length > HISTORY_SNAPSHOT_MAX_CHARS ? `${v.slice(0, HISTORY_SNAPSHOT_MAX_CHARS)}…` : v
+}
+
 export function getHistory(workspacePath: string, taskId: string): ProjectTask['history'] {
-  return getScopedTask(workspacePath, taskId)?.history ?? []
+  return (getScopedTask(workspacePath, taskId)?.history ?? []).map(h => ({
+    ...h,
+    from: truncateSnapshot(h.from),
+    to: truncateSnapshot(h.to)
+  }))
 }
 
 export function listDecisions(workspacePath: string, taskId: string): DecisionRecord[] {
@@ -1047,5 +950,10 @@ export function deleteTask(workspacePath: string, taskId: string): boolean {
   const result = conn
     .prepare(`DELETE FROM tasks WHERE id = ? AND workspace_path = ?`)
     .run(taskId, wsPath)
+  if (result.changes > 0) {
+    // RFC-003 调度器依赖 deleted 事件感知任务消失（stageRun 不应永远等 done）
+    const projectId = getProjectByPath(wsPath)?.id
+    emitTaskEvent({ type: 'deleted', ...(projectId ? { projectId } : {}), workspacePath: wsPath, taskId })
+  }
   return result.changes > 0
 }
