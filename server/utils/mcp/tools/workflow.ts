@@ -6,6 +6,8 @@
 import path from 'node:path'
 import { mcpLogger } from '../../mcp-logger'
 import { getProjectByPath } from '../../task-service/projects-store'
+import { createRun, listRuns } from '../../workflow-service/runs-store'
+import { probeAllExecutors } from '../../workflow-service/executors/executor-registry'
 import {
   createWorkflow,
   getWorkflowById,
@@ -15,6 +17,12 @@ import {
 import type { WorkflowStage } from '../../workflow-service/types'
 
 import type { McpToolDefinition } from '../tool-types'
+
+function requireString(args: Record<string, unknown>, field: string): string {
+  const v = args[field]
+  if (typeof v !== 'string' || !v.trim()) throw new Error(`Missing required '${field}'`)
+  return v.trim()
+}
 
 function parseStages(raw: unknown): Array<Partial<WorkflowStage> & { title: string }> {
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -47,15 +55,20 @@ Actions:
 - create: define a workflow {name, stages[]}. Each stage: {title, description?, priority?, dependsOn: [stage ids], gate?: "approval"}. Stages are created (topological order) as regular tasks with translated dependencies. Use gate:"approval" on a stage to require human sign-off before downstream stages are released (human approves on the session-hub board).
 - status: per-stage live view {stageId, taskId, taskStatus, ready, blockedByApproval, dangling} — use this to report workflow progress.
 - list: workflows of a project.
+- run: start a run of a workflow (channel B — headless executor spawns agent CLI per stage). Returns runId with status "pending-confirm" — a human must confirm on the session-hub board before processes are spawned (agents can never self-start). ALWAYS confirm with the user before calling run.
+- runs: list runs of a workflow (stage statuses, executors, session bindings).
+- executors: probe available agent CLIs (pi/dsh/claude/codex) with versions.
 
 Workflow rules: stages flow automatically when dependencies complete (no polling needed — pull channel); gate approvals must be resolved by the human on the session-hub board (agents can never self-approve); after resolve the downstream task auto-resumes and becomes ready.`,
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['create', 'status', 'list'], description: 'Action to perform' },
+      action: { type: 'string', enum: ['create', 'status', 'list', 'run', 'runs', 'executors'], description: 'Action to perform' },
       workspacePath: { type: 'string', description: 'Project root absolute path (required for create)' },
       projectId: { type: 'string', description: 'Project id — alternative filter for list' },
-      workflowId: { type: 'string', description: 'Workflow id, required for status' },
+      workflowId: { type: 'string', description: 'Workflow id, required for status/run/runs' },
+      executor: { type: 'string', description: 'run: preferred executor id (pi/dsh/claude/codex; probe first). Omit = pull-only channel A' },
+      permission: { type: 'string', enum: ['read-only', 'workspace-write', 'full'], description: 'run: executor permission level (default workspace-write)' },
       name: { type: 'string', description: 'create: workflow name' },
       description: { type: 'string', description: 'create: workflow description' },
       stages: {
@@ -152,6 +165,51 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
           : '')
         + (workflow.status === 'done' ? ' Workflow complete.' : '')
     }
+  }
+
+  if (action === 'run') {
+    const workflowId = requireString(args, 'workflowId')
+    const run = createRun({ workflowId })
+    // W2：无 preferredTool 或全部探测不可用时保持 pending-confirm 等人确认/转通道 A
+    const executorId = typeof args.executor === 'string' && args.executor ? args.executor : undefined
+    if (executorId) {
+      const probes = await probeAllExecutors()
+      const probe = probes.find(p => p.id === executorId)
+      if (!probe || !probe.available) {
+        return { ok: false, action, error: `executor ${executorId} 不可用: ${probe?.reason ?? 'unknown'}（可先调 executors action 探测）` }
+      }
+    }
+    return {
+      ok: true, action,
+      runId: run.id,
+      status: run.status,
+      stages: run.stages?.map(st => ({ stageId: st.stageId, taskId: st.taskId, status: st.status })),
+      message: `Run ${run.id} created (status: ${run.status}). `
+        + (executorId
+          ? `通道 B 预选 ${executorId}——人在 session-hub 确认后开始 spawn 进程。立即停止，不要轮询。`
+          : '未指定 executor：确认后将走通道 A（任务就绪由在线 agent 拉取）。立即停止，不要轮询。'),
+      nextStep: '人在 session-hub 前端或 REST POST /api/runs/:id/confirm 确认'
+    }
+  }
+
+  if (action === 'runs') {
+    const workflowId = typeof args.workflowId === 'string' && args.workflowId ? args.workflowId : undefined
+    const runs = listRuns(workflowId)
+    return {
+      ok: true, action, count: runs.length,
+      runs: runs.map(r => ({
+        id: r.id, status: r.status,
+        startedAt: r.startedAt, finishedAt: r.finishedAt,
+        stages: r.stages?.map(st => ({
+          stageId: st.stageId, taskId: st.taskId, status: st.status,
+          executor: st.executor, sessionId: st.sessionId, lastError: st.lastError
+        }))
+      }))
+    }
+  }
+
+  if (action === 'executors') {
+    return { ok: true, action, executors: await probeAllExecutors() }
   }
 
   if (action === 'create') {

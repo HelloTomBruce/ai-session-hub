@@ -132,6 +132,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 16) migrateV16(db)
   if (currentVersion < 17) migrateV17(db)
   if (currentVersion < 18) migrateV18(db)
+  if (currentVersion < 19) migrateV19(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -196,6 +197,13 @@ function migrateV15(db: Database.Database): void {
 /**
  * v18：工作流表（RFC-003 W1）。CREATE_SCHEMA_SQL 统一建表，此处仅推进版本戳。
  */
+/**
+ * v19：工作流 Run 两表（RFC-003 W2）。CREATE_SCHEMA_SQL 统一建表。
+ */
+function migrateV19(_db: Database.Database): void {
+  logger.info('[DB] v19: workflow_runs & workflow_stage_runs ensured')
+}
+
 function migrateV18(_db: Database.Database): void {
   logger.info('[DB] v18: workflows table ensured via CREATE_SCHEMA_SQL')
 }
