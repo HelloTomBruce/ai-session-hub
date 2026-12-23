@@ -43,6 +43,11 @@ const task = ref<TaskDetail | null>(null)
 const pending = ref(false)
 
 watch(
+  () => props.taskId,
+  () => { activeTab.value = 'overview' }
+)
+
+watch(
   () => [props.taskId, props.workspacePath] as const,
   async ([id, ws]) => {
     if (!id || !ws) {
@@ -99,6 +104,16 @@ function checkpointLabel(field: string): string {
   return map[field] ?? field
 }
 
+// 详情分 Tab：概览 / 结论 / 决策 / 审批 / 过程记录（各段内容可能很长）
+const activeTab = ref('overview')
+const tabItems = computed(() => [
+  { label: '概览', value: 'overview', icon: 'i-lucide-info' },
+  { label: `结论${task.value?.conclusions?.length ? ` (${task.value.conclusions.length})` : ''}`, value: 'conclusions', icon: 'i-lucide-check-circle-2' },
+  { label: `决策${task.value?.decisionLog?.length ? ` (${task.value.decisionLog.length})` : ''}`, value: 'decisions', icon: 'i-lucide-gavel' },
+  { label: `审批${task.value?.approvals?.length ? ` (${task.value.approvals.filter(a => a.status === 'pending').length || task.value.approvals.length})` : ''}`, value: 'approvals', icon: 'i-lucide-stamp' },
+  { label: `过程${task.value?.history?.length ? ` (${task.value.history.length})` : ''}`, value: 'history', icon: 'i-lucide-history' }
+])
+
 function trimSnapshot(v: string): string {
   try {
     const parsed = JSON.parse(v)
@@ -124,12 +139,9 @@ function trimSnapshot(v: string): string {
         加载中…
       </div>
 
-      <div
-        v-else-if="task"
-        class="space-y-6"
-      >
-        <!-- 头部 -->
-        <div>
+      <div v-else-if="task">
+        <!-- 任务头（恒显） -->
+        <div class="mb-4">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="font-mono text-xs text-zinc-400">{{ task.id }}</span>
             <span
@@ -153,196 +165,237 @@ function trimSnapshot(v: string): string {
           </div>
         </div>
 
-        <!-- 认领状态 -->
+        <UTabs
+          v-model="activeTab"
+          :items="tabItems"
+          variant="pill"
+          size="xs"
+          class="mb-4"
+        />
+
+        <!-- 概览 -->
         <div
-          v-if="task.claim"
-          class="rounded-lg bg-blue-50 dark:bg-blue-950/40 px-3 py-2 text-xs text-blue-700 dark:text-blue-300"
+          v-if="activeTab === 'overview'"
+          class="space-y-5"
         >
-          <UIcon
-            name="i-lucide-lock"
-            class="w-3 h-3 inline mr-1"
-          />
-          {{ task.claim.owner }} 认领中 · 租约至 {{ fmt(task.claim.leaseUntil) }}
-        </div>
+          <div
+            v-if="task.claim"
+            class="rounded-lg bg-blue-50 dark:bg-blue-950/40 px-3 py-2 text-xs text-blue-700 dark:text-blue-300"
+          >
+            <UIcon
+              name="i-lucide-lock"
+              class="w-3 h-3 inline mr-1"
+            />
+            {{ task.claim.owner }} 认领中 · 租约至 {{ fmt(task.claim.leaseUntil) }}
+          </div>
 
-        <!-- 描述 -->
-        <div v-if="task.description">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            描述
-          </h3>
-          <p class="text-sm text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
-            {{ task.description }}
-          </p>
-        </div>
+          <div v-if="task.description">
+            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+              描述
+            </h3>
+            <p class="text-sm text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
+              {{ task.description }}
+            </p>
+          </div>
 
-        <!-- 依赖 -->
-        <div v-if="task.dependsOn?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            前置依赖
-          </h3>
-          <div class="flex flex-wrap gap-1.5">
-            <span
-              v-for="dep in task.dependsOn"
-              :key="dep"
-              class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
-            >{{ dep }}</span>
+          <div v-if="task.dependsOn?.length">
+            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+              前置依赖
+            </h3>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="dep in task.dependsOn"
+                :key="dep"
+                class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
+              >{{ dep }}</span>
+            </div>
+          </div>
+
+          <div v-if="task.runTarget">
+            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+              续跑目的地
+            </h3>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">
+              {{ task.runTarget.kind }}<span v-if="task.runTarget.sessionId"> · {{ task.runTarget.sessionId }}</span>
+            </p>
+          </div>
+
+          <div v-if="task.traceRefs?.length">
+            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+              跨工作区引用
+            </h3>
+            <div class="space-y-1">
+              <div
+                v-for="(r, idx) in task.traceRefs"
+                :key="idx"
+                class="text-[11px] text-zinc-500 dark:text-zinc-400"
+              >
+                <span class="font-mono">{{ r.taskId }}</span>
+                <span class="font-mono text-zinc-400"> @ {{ r.workspacePath }}</span>
+                <span v-if="r.note"> · {{ r.note }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="!task.claim && !task.description && !task.dependsOn?.length && !task.runTarget && !task.traceRefs?.length"
+            class="text-center text-xs text-zinc-400 py-8"
+          >
+            没有额外信息
           </div>
         </div>
 
         <!-- 结论 -->
-        <div v-if="task.conclusions?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            执行结论（{{ task.conclusions.length }}）
-          </h3>
-          <div class="space-y-2">
-            <div
-              v-for="c in task.conclusions"
-              :key="c.id"
-              class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
-            >
-              <div class="flex items-center gap-2">
-                <UBadge
-                  :color="c.source === 'engine' ? 'warning' : 'neutral'"
-                  variant="subtle"
-                  size="xs"
-                >
-                  {{ SOURCE_LABEL[c.source ?? 'agent'] ?? c.source }}
-                </UBadge>
-                <span class="text-[11px] text-zinc-400">{{ fmt(c.completedAt) }}</span>
-              </div>
-              <p class="mt-1.5 text-sm text-zinc-700 dark:text-zinc-200">
-                {{ c.summary }}
-              </p>
-              <div
-                v-if="c.deliverables?.length"
-                class="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400"
+        <div
+          v-else-if="activeTab === 'conclusions'"
+          class="space-y-2"
+        >
+          <div
+            v-for="c in task.conclusions"
+            :key="c.id"
+            class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
+          >
+            <div class="flex items-center gap-2">
+              <UBadge
+                :color="c.source === 'engine' ? 'warning' : 'neutral'"
+                variant="subtle"
+                size="xs"
               >
-                交付：<span
-                  v-for="d in c.deliverables"
-                  :key="d"
-                  class="font-mono mr-2"
-                >{{ d }}</span>
-              </div>
-              <ul
-                v-if="c.insights?.length"
-                class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 list-disc list-inside"
+                {{ SOURCE_LABEL[c.source ?? 'agent'] ?? c.source }}
+              </UBadge>
+              <span class="text-[11px] text-zinc-400">{{ fmt(c.completedAt) }}</span>
+            </div>
+            <p class="mt-1.5 text-sm text-zinc-700 dark:text-zinc-200">
+              {{ c.summary }}
+            </p>
+            <div
+              v-if="c.deliverables?.length"
+              class="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400"
+            >
+              交付：<span
+                v-for="d in c.deliverables"
+                :key="d"
+                class="font-mono mr-2"
+              >{{ d }}</span>
+            </div>
+            <ul
+              v-if="c.insights?.length"
+              class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 list-disc list-inside"
+            >
+              <li
+                v-for="i in c.insights"
+                :key="i"
               >
-                <li
-                  v-for="i in c.insights"
-                  :key="i"
-                >
-                  {{ i }}
-                </li>
-              </ul>
-            </div>
+                {{ i }}
+              </li>
+            </ul>
           </div>
+          <p
+            v-if="!task.conclusions?.length"
+            class="text-center text-xs text-zinc-400 py-8"
+          >
+            暂无执行结论
+          </p>
         </div>
 
-        <!-- 决策链 -->
-        <div v-if="task.decisionLog?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            决策记录（{{ task.decisionLog.length }}）
-          </h3>
-          <div class="space-y-2">
-            <div
-              v-for="d in task.decisionLog"
-              :key="d.id"
-              class="rounded-lg border p-3"
-              :class="d.supersededBy
-                ? 'border-zinc-100 dark:border-zinc-800 opacity-50'
-                : 'border-zinc-200 dark:border-zinc-800'"
-            >
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-mono text-[11px] text-zinc-400">{{ d.id }}</span>
-                <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ d.title }}</span>
-                <UBadge
-                  v-if="d.supersededBy"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                >
-                  已被 {{ d.supersededBy }} 取代
-                </UBadge>
-              </div>
-              <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap">
-                {{ d.rationale }}
-              </p>
-              <p class="mt-1 text-[11px] text-zinc-400">
-                {{ d.actor || '' }} · {{ fmt(d.decidedAt) }}<span v-if="d.sessionId"> · 会话 {{ d.sessionId.slice(0, 12) }}…</span>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 审批记录 -->
-        <div v-if="task.approvals?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            审批记录（{{ task.approvals.length }}）
-          </h3>
-          <div class="space-y-2">
-            <div
-              v-for="a in task.approvals"
-              :key="a.id"
-              class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
-            >
-              <div class="flex items-center gap-2">
-                <UBadge
-                  :color="a.status === 'pending' ? 'warning' : a.status === 'approved' ? 'success' : 'neutral'"
-                  variant="subtle"
-                  size="xs"
-                >
-                  {{ APPROVAL_LABEL[a.status] ?? a.status }}
-                </UBadge>
-                <span class="text-sm text-zinc-900 dark:text-zinc-100">{{ a.title }}</span>
-              </div>
-              <p
-                v-if="a.detail"
-                class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400"
+        <!-- 决策 -->
+        <div
+          v-else-if="activeTab === 'decisions'"
+          class="space-y-2"
+        >
+          <div
+            v-for="d in task.decisionLog"
+            :key="d.id"
+            class="rounded-lg border p-3"
+            :class="d.supersededBy ? 'border-zinc-100 dark:border-zinc-800 opacity-50' : 'border-zinc-200 dark:border-zinc-800'"
+          >
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-mono text-[11px] text-zinc-400">{{ d.id }}</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100">{{ d.title }}</span>
+              <UBadge
+                v-if="d.supersededBy"
+                color="neutral"
+                variant="subtle"
+                size="xs"
               >
-                {{ a.detail }}
-              </p>
-              <p class="mt-1 text-[11px] text-zinc-400">
-                {{ fmt(a.resolvedAt || '') || '等待批红' }}
-                <span v-if="a.resolvedOptionId"> · 选择了「{{ a.options.find(o => o.id === a.resolvedOptionId)?.label }}」</span>
-              </p>
+                已被 {{ d.supersededBy }} 取代
+              </UBadge>
             </div>
+            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap">
+              {{ d.rationale }}
+            </p>
+            <p class="mt-1 text-[11px] text-zinc-400">
+              {{ d.actor || '' }} · {{ fmt(d.decidedAt) }}
+              <span v-if="d.sessionId"> · 会话 {{ d.sessionId.slice(0, 12) }}…</span>
+            </p>
           </div>
+          <p
+            v-if="!task.decisionLog?.length"
+            class="text-center text-xs text-zinc-400 py-8"
+          >
+            暂无决策记录
+          </p>
         </div>
 
-        <!-- 过程时间线 -->
-        <div v-if="task.history?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            过程记录（{{ task.history.length }}）
-          </h3>
-          <div class="space-y-1.5">
-            <div
-              v-for="(h, idx) in task.history"
-              :key="idx"
-              class="flex items-start gap-2 text-[11px]"
-            >
-              <span class="text-zinc-400 whitespace-nowrap w-32 shrink-0">{{ fmt(h.at) }}</span>
-              <span class="font-medium text-zinc-600 dark:text-zinc-300 whitespace-nowrap w-20 shrink-0">{{ checkpointLabel(h.field) }}</span>
-              <span class="text-zinc-400 truncate">{{ trimSnapshot(h.from) }} → {{ trimSnapshot(h.to) }}</span>
+        <!-- 审批 -->
+        <div
+          v-else-if="activeTab === 'approvals'"
+          class="space-y-2"
+        >
+          <div
+            v-for="a in task.approvals"
+            :key="a.id"
+            class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
+          >
+            <div class="flex items-center gap-2">
+              <UBadge
+                :color="a.status === 'pending' ? 'warning' : a.status === 'approved' ? 'success' : 'neutral'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ APPROVAL_LABEL[a.status] ?? a.status }}
+              </UBadge>
+              <span class="text-sm text-zinc-900 dark:text-zinc-100">{{ a.title }}</span>
             </div>
+            <p
+              v-if="a.detail"
+              class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400"
+            >
+              {{ a.detail }}
+            </p>
+            <p class="mt-1 text-[11px] text-zinc-400">
+              {{ a.resolvedAt ? fmt(a.resolvedAt) : '等待批红' }}
+              <span v-if="a.resolvedOptionId"> · 选择了「{{ a.options.find(o => o.id === a.resolvedOptionId)?.label }}」</span>
+            </p>
           </div>
+          <p
+            v-if="!task.approvals?.length"
+            class="text-center text-xs text-zinc-400 py-8"
+          >
+            暂无审批记录
+          </p>
         </div>
 
-        <!-- 痕迹引用 -->
-        <div v-if="task.traceRefs?.length">
-          <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-            跨工作区引用
-          </h3>
-          <div class="space-y-1">
-            <div
-              v-for="(r, idx) in task.traceRefs"
-              :key="idx"
-              class="text-[11px] text-zinc-500 dark:text-zinc-400"
-            >
-              <span class="font-mono">{{ r.taskId }}</span>
-              <span class="font-mono text-zinc-400"> @ {{ r.workspacePath }}</span>
-              <span v-if="r.note"> · {{ r.note }}</span>
-            </div>
+        <!-- 过程记录 -->
+        <div
+          v-else-if="activeTab === 'history'"
+          class="space-y-1.5"
+        >
+          <div
+            v-for="(h, idx) in task.history"
+            :key="idx"
+            class="flex items-start gap-2 text-[11px]"
+          >
+            <span class="text-zinc-400 whitespace-nowrap w-32 shrink-0">{{ fmt(h.at) }}</span>
+            <span class="font-medium text-zinc-600 dark:text-zinc-300 whitespace-nowrap w-20 shrink-0">{{ checkpointLabel(h.field) }}</span>
+            <span class="text-zinc-400 truncate">{{ trimSnapshot(h.from) }} → {{ trimSnapshot(h.to) }}</span>
           </div>
+          <p
+            v-if="!task.history?.length"
+            class="text-center text-xs text-zinc-400 py-8"
+          >
+            暂无过程记录
+          </p>
         </div>
       </div>
     </template>
