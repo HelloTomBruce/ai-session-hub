@@ -34,6 +34,12 @@ const { data: overviewRes, refresh: refreshOverview } = await useFetch<{ success
 const overview = computed(() => overviewRes.value?.overview)
 
 const statusFilter = ref('all')
+// 任务 Tab 分页（服务端分页，50/页；筛选变化回第一页）
+const PAGE_SIZE = 50
+const page = ref(0)
+watch(statusFilter, () => {
+  page.value = 0
+})
 const statusOptions = [
   { label: '全部', value: 'all' },
   { label: '待办', value: 'todo' },
@@ -44,14 +50,18 @@ const statusOptions = [
   { label: '已归档', value: 'archived' }
 ]
 
-const { data: tasksRes, refresh: refreshTasks } = await useFetch<{ success: boolean, tasks: TaskItem[] }>('/api/tasks', {
+const { data: tasksRes, refresh: refreshTasks } = await useFetch<{ success: boolean, tasks: TaskItem[], matched: number, hasMore: boolean, limit: number | null, offset: number }>('/api/tasks', {
   query: computed(() => ({
     projectId,
     ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
-    includeArchived: 'false'
+    includeArchived: 'false',
+    limit: PAGE_SIZE,
+    offset: page.value * PAGE_SIZE
   }))
 })
 const tasks = computed(() => tasksRes.value?.tasks ?? [])
+const matched = computed(() => tasksRes.value?.matched ?? 0)
+const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE)))
 
 const STATUS_META: Record<string, { label: string, class: string }> = {
   todo: { label: '待办', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300' },
@@ -253,6 +263,34 @@ const tabs = [
         >
           没有任务
         </p>
+
+        <div
+          v-if="pageCount > 1"
+          class="flex items-center justify-between mt-4 px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs"
+        >
+          <span class="text-xs text-zinc-500 dark:text-zinc-400">
+            第 {{ page * PAGE_SIZE + 1 }}–{{ page * PAGE_SIZE + tasks.length }} 条 / 共 {{ matched }} 条
+          </span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-zinc-400 font-mono">{{ page + 1 }} / {{ pageCount }}</span>
+            <UButton
+              icon="i-lucide-chevron-left"
+              color="neutral"
+              size="xs"
+              variant="outline"
+              :disabled="page === 0"
+              @click="page--"
+            />
+            <UButton
+              icon="i-lucide-chevron-right"
+              color="neutral"
+              size="xs"
+              variant="outline"
+              :disabled="page >= pageCount - 1"
+              @click="page++"
+            />
+          </div>
+        </div>
       </div>
     </div>
 

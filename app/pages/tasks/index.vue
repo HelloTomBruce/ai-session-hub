@@ -17,6 +17,12 @@ interface TaskItem {
 
 const statusFilter = ref('all')
 const searchQuery = ref('')
+// 分页（服务端分页，50/页；筛选变化时回第一页）
+const PAGE_SIZE = 50
+const page = ref(0)
+watch([statusFilter, searchQuery], () => {
+  page.value = 0
+})
 
 const statusOptions = [
   { label: '全部', value: 'all' },
@@ -27,15 +33,18 @@ const statusOptions = [
   { label: '完成', value: 'done' }
 ]
 
-const { data: res } = await useFetch<{ success: boolean, tasks: TaskItem[], total: number, matched: number }>('/api/tasks', {
+const { data: res } = await useFetch<{ success: boolean, tasks: TaskItem[], total: number, matched: number, limit: number | null, offset: number, hasMore: boolean }>('/api/tasks', {
   query: computed(() => ({
     ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
     ...(searchQuery.value.trim() ? { search: searchQuery.value.trim() } : {}),
     includeArchived: 'false',
-    limit: 200
+    limit: PAGE_SIZE,
+    offset: page.value * PAGE_SIZE
   }))
 })
 const tasks = computed(() => res.value?.tasks ?? [])
+const matched = computed(() => res.value?.matched ?? 0)
+const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE)))
 
 const STATUS_META: Record<string, { label: string, class: string }> = {
   todo: { label: '待办', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300' },
@@ -152,6 +161,35 @@ function fmt(iso: string): string {
       >
         没有匹配的任务——在任何接入的 agent 里用 workspace_task 工具创建即可
       </p>
+
+      <!-- 分页器（超过一页才出现） -->
+      <div
+        v-if="pageCount > 1"
+        class="flex items-center justify-between mt-4 px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs"
+      >
+        <span class="text-xs text-zinc-500 dark:text-zinc-400">
+          第 {{ page * PAGE_SIZE + 1 }}–{{ page * PAGE_SIZE + tasks.length }} 条 / 共 {{ matched }} 条
+        </span>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-zinc-400 font-mono">{{ page + 1 }} / {{ pageCount }}</span>
+          <UButton
+            icon="i-lucide-chevron-left"
+            color="neutral"
+            size="xs"
+            variant="outline"
+            :disabled="page === 0"
+            @click="page--"
+          />
+          <UButton
+            icon="i-lucide-chevron-right"
+            color="neutral"
+            size="xs"
+            variant="outline"
+            :disabled="page >= pageCount - 1"
+            @click="page++"
+          />
+        </div>
+      </div>
     </div>
 
     <TasksTaskDetailDrawer
