@@ -120,30 +120,34 @@ const tabs = [
       class="mb-6"
     >
       <div class="flex items-center justify-between">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
             <UIcon
-              name="i-lucide-folder"
-              class="w-5 h-5 text-zinc-400"
+              name="i-lucide-folder-kanban"
+              class="w-5 h-5"
             />
-            <h1 class="text-xl font-bold text-zinc-900 dark:text-zinc-100 truncate">
-              {{ overview.project.name }}
-            </h1>
-            <UBadge
-              v-if="overview.project.status === 'archived'"
-              color="neutral"
-              variant="subtle"
-              size="xs"
-            >
-              已归档
-            </UBadge>
           </div>
-          <p
-            class="text-xs text-zinc-500 dark:text-zinc-400 mt-1"
-            :title="overview.project.rootPath"
-          >
-            {{ overview.project.rootPath }}
-          </p>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 truncate">
+                {{ overview.project.name }}
+              </h1>
+              <UBadge
+                v-if="overview.project.status === 'archived'"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                已归档
+              </UBadge>
+            </div>
+            <p
+              class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate"
+              :title="overview.project.rootPath"
+            >
+              {{ overview.project.rootPath }}
+            </p>
+          </div>
         </div>
         <div class="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
           <span>{{ overview.taskSummary.done }}/{{ overview.taskSummary.total }} 完成</span>
@@ -159,12 +163,12 @@ const tabs = [
       </div>
 
       <div class="mt-4 flex flex-wrap gap-1.5 text-[11px]">
-        <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">待办 {{ overview.taskSummary.todo }}</span>
-        <span class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">进行中 {{ overview.taskSummary.inProgress }}</span>
-        <span class="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">审查 {{ overview.taskSummary.review }}</span>
-        <span class="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300">阻塞 {{ overview.taskSummary.blocked }}</span>
-        <span class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">完成 {{ overview.taskSummary.done }}</span>
-        <span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500">归档 {{ overview.taskSummary.archived }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">待办 {{ overview.taskSummary.todo }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300">进行中 {{ overview.taskSummary.inProgress }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">审查 {{ overview.taskSummary.review }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300">阻塞 {{ overview.taskSummary.blocked }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">完成 {{ overview.taskSummary.done }}</span>
+        <span class="px-2 py-0.5 rounded-full font-mono bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500">归档 {{ overview.taskSummary.archived }}</span>
       </div>
     </div>
 
@@ -190,7 +194,7 @@ const tabs = [
         <div
           v-for="t in tasks"
           :key="t.id"
-          class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+          class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-sm transition-all"
           @click="selectedTaskId = t.id"
         >
           <div class="flex items-start justify-between gap-3">

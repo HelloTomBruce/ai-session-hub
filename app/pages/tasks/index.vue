@@ -61,16 +61,29 @@ function fmt(iso: string): string {
 
 <template>
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-    <div class="mb-6">
-      <h1 class="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-        任务
-      </h1>
-      <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-        跨项目、跨工具的全局任务看板——所有接入 session-hub 的 agent 共享
-      </p>
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-10 h-10 rounded-xl bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+        <UIcon
+          name="i-lucide-square-kanban"
+          class="w-5 h-5"
+        />
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            任务
+          </h1>
+          <span class="text-xs px-2 py-0.5 rounded-full font-mono font-medium bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+            Global Task Board
+          </span>
+        </div>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+          跨项目、跨工具的全局任务看板——所有接入 session-hub 的 agent 共享
+        </p>
+      </div>
     </div>
 
-    <div class="flex items-center gap-2 mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl mb-4 shadow-xs">
       <UInput
         v-model="searchQuery"
         icon="i-lucide-search"
@@ -91,7 +104,7 @@ function fmt(iso: string): string {
       <div
         v-for="t in tasks"
         :key="t.id + t.updatedAt"
-        class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+        class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-sm transition-all"
         @click="openDetail(t)"
       >
         <div class="flex items-start justify-between gap-3">
@@ -135,7 +148,7 @@ function fmt(iso: string): string {
       </div>
       <p
         v-if="tasks.length === 0"
-        class="text-center text-sm text-zinc-400 py-16"
+        class="text-center text-sm text-zinc-400 py-16 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80"
       >
         没有匹配的任务——在任何接入的 agent 里用 workspace_task 工具创建即可
       </p>
