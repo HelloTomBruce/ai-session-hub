@@ -15,8 +15,11 @@ const { syncProjectsFromSessions } = await import('../../server/utils/task-servi
 const { getProjectByPath } = await import('../../server/utils/task-service/projects-store')
 
 const home = os.homedir()
-const REPO_A = path.join(tmpHome, 'repo-a')
-const REPO_B = path.join(tmpHome, 'repo-b')
+// cwd 用仓库内固定路径字符串（不写盘）：
+// 放 os.tmpdir() 下会命中项目发现的段黑名单（CI 的 /tmp 段在 NON_PROJECT_BASENAMES 中，
+// 该规则独立于 excludePrefixes）——macOS 的 /var/folders 碰巧不命中，曾造成本地绿 CI 红
+const REPO_A = path.join(process.cwd(), 'test-fixtures-repo', 'repo-a')
+const REPO_B = path.join(process.cwd(), 'test-fixtures-repo', 'repo-b')
 
 beforeEach(() => {
   const conn = getHubDb()!
