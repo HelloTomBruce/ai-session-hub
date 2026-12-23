@@ -33,7 +33,7 @@ const statusOptions = [
   { label: '完成', value: 'done' }
 ]
 
-const { data: res } = await useFetch<{ success: boolean, tasks: TaskItem[], total: number, matched: number, limit: number | null, offset: number, hasMore: boolean }>('/api/tasks', {
+const { data: res, refresh: refreshList } = await useFetch<{ success: boolean, tasks: TaskItem[], total: number, matched: number, limit: number | null, offset: number, hasMore: boolean }>('/api/tasks', {
   query: computed(() => ({
     ...(statusFilter.value !== 'all' ? { status: statusFilter.value } : {}),
     ...(searchQuery.value.trim() ? { search: searchQuery.value.trim() } : {}),
@@ -196,6 +196,7 @@ function fmt(iso: string): string {
       :task-id="selectedTask?.id ?? null"
       :workspace-path="selectedTask?.workspacePath ?? ''"
       @close="selectedTask = null"
+      @changed="refreshList()"
     />
   </div>
 </template>

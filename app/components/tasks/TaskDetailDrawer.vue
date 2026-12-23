@@ -12,7 +12,7 @@ const props = defineProps<{
   workspacePath: string
 }>()
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [], changed: [] }>()
 
 const open = computed({
   get: () => props.taskId !== null,
@@ -39,8 +39,26 @@ interface TaskDetail {
   traceRefs?: Array<{ workspacePath: string, taskId: string, note?: string }>
 }
 
+// 绕过 Nuxt 类型化 $fetch 的按路径方法白名单（PATCH/DELETE 在类型映射中缺失但服务端存在）
+const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
+
 const task = ref<TaskDetail | null>(null)
 const pending = ref(false)
+
+async function refreshTask(): Promise<void> {
+  if (!props.taskId || !props.workspacePath) return
+  pending.value = true
+  try {
+    const res = await $fetch<{ success: boolean, task: TaskDetail }>(`/api/tasks/${props.taskId}`, {
+      query: { workspacePath: props.workspacePath }
+    })
+    task.value = res.task
+  } catch {
+    task.value = null
+  } finally {
+    pending.value = false
+  }
+}
 
 watch(
   () => props.taskId,
@@ -66,6 +84,94 @@ watch(
   },
   { immediate: true }
 )
+
+// ---- 编辑 / 删除 ----
+const toast = useToast()
+const { confirm } = useConfirm()
+const isEditing = ref(false)
+const isSaving = ref(false)
+const editForm = reactive({
+  title: '',
+  description: '',
+  status: 'todo',
+  priority: 'P1',
+  tags: '',
+  assignee: ''
+})
+
+const STATUS_OPTIONS = [
+  { label: '待办', value: 'todo' },
+  { label: '进行中', value: 'in_progress' },
+  { label: '审查', value: 'review' },
+  { label: '阻塞', value: 'blocked' },
+  { label: '完成', value: 'done' },
+  { label: '归档', value: 'archived' }
+]
+const PRIORITY_OPTIONS = [
+  { label: 'P0', value: 'P0' },
+  { label: 'P1', value: 'P1' },
+  { label: 'P2', value: 'P2' }
+]
+
+function startEdit(): void {
+  if (!task.value) return
+  editForm.title = task.value.title
+  editForm.description = task.value.description ?? ''
+  editForm.status = task.value.status
+  editForm.priority = task.value.priority
+  editForm.tags = (task.value.tags ?? []).join(', ')
+  editForm.assignee = task.value.assignee ?? ''
+  isEditing.value = true
+}
+
+async function saveEdit(): Promise<void> {
+  if (!task.value || !props.workspacePath) return
+  isSaving.value = true
+  try {
+    await rawFetch(`/api/tasks/${task.value.id}`, {
+      method: 'PATCH',
+      query: { workspacePath: props.workspacePath },
+      body: {
+        title: editForm.title.trim(),
+        description: editForm.description,
+        status: editForm.status,
+        priority: editForm.priority,
+        tags: editForm.tags.split(/[,，]/).map(x => x.trim()).filter(Boolean),
+        assignee: editForm.assignee.trim() || undefined,
+        actor: 'human'
+      }
+    })
+    toast.add({ title: '任务已更新', color: 'success', icon: 'i-lucide-check-circle-2' })
+    isEditing.value = false
+    await refreshTask()
+    emit('changed')
+  } catch (err) {
+    toast.add({ title: '更新失败', description: err instanceof Error ? err.message : String(err), color: 'error' })
+  } finally {
+    isSaving.value = false
+  }
+}
+
+async function removeTask(): Promise<void> {
+  if (!task.value || !props.workspacePath) return
+  const ok = await confirm({
+    title: `删除任务 ${task.value.id}？`,
+    description: '删除不可恢复；关联的工作流阶段会标记为悬空。'
+  })
+  if (!ok) return
+  try {
+    await rawFetch(`/api/tasks/${task.value.id}`, {
+      method: 'DELETE',
+      query: { workspacePath: props.workspacePath }
+    })
+    toast.add({ title: '任务已删除', color: 'neutral' })
+    isEditing.value = false
+    emit('changed')
+    emit('close')
+  } catch (err) {
+    toast.add({ title: '删除失败', description: err instanceof Error ? err.message : String(err), color: 'error' })
+  }
+}
 
 const STATUS_META: Record<string, { label: string, class: string }> = {
   todo: { label: '待办', class: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300' },
@@ -152,24 +258,113 @@ function trimSnapshot(v: string): string {
         v-else-if="task"
         class="space-y-3"
       >
-        <!-- 信息行（单行，标题已提升为弹窗标题） -->
-        <div class="flex items-center gap-2 text-[11px] overflow-x-auto whitespace-nowrap pb-0.5">
-          <span class="font-mono text-zinc-400">{{ task.id }}</span>
-          <span
-            class="px-1.5 py-0.5 rounded font-medium shrink-0"
-            :class="STATUS_META[task.status]?.class"
-          >{{ STATUS_META[task.status]?.label ?? task.status }}</span>
-          <span class="font-semibold text-zinc-500 shrink-0">{{ task.priority }}</span>
-          <span
-            v-for="tag in task.tags"
-            :key="tag"
-            class="text-zinc-400 shrink-0"
-          >#{{ tag }}</span>
-          <span class="text-zinc-400 shrink-0">创建 {{ fmt(task.createdAt) }}</span>
-          <span
-            v-if="task.assignee"
-            class="text-zinc-400 shrink-0"
-          >{{ task.assignee }}</span>
+        <!-- 信息行 + 操作按钮 -->
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2 text-[11px] overflow-x-auto whitespace-nowrap">
+            <span class="font-mono text-zinc-400">{{ task.id }}</span>
+            <span
+              class="px-1.5 py-0.5 rounded font-medium shrink-0"
+              :class="STATUS_META[task.status]?.class"
+            >{{ STATUS_META[task.status]?.label ?? task.status }}</span>
+            <span class="font-semibold text-zinc-500 shrink-0">{{ task.priority }}</span>
+            <span
+              v-for="tag in task.tags"
+              :key="tag"
+              class="text-zinc-400 shrink-0"
+            >#{{ tag }}</span>
+            <span class="text-zinc-400 shrink-0">创建 {{ fmt(task.createdAt) }}</span>
+            <span
+              v-if="task.assignee"
+              class="text-zinc-400 shrink-0"
+            >{{ task.assignee }}</span>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <UButton
+              v-if="!isEditing"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-pencil"
+              @click="startEdit"
+            />
+            <UButton
+              size="xs"
+              color="error"
+              variant="outline"
+              icon="i-lucide-trash-2"
+              @click="removeTask"
+            />
+          </div>
+        </div>
+
+        <!-- 编辑模式 -->
+        <div
+          v-if="isEditing"
+          class="space-y-3 mb-4 p-3 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-800/50"
+        >
+          <UFormField
+            label="标题"
+            required
+          >
+            <UInput
+              v-model="editForm.title"
+              class="w-full"
+            />
+          </UFormField>
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField label="状态">
+              <USelect
+                v-model="editForm.status"
+                :items="STATUS_OPTIONS"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="优先级">
+              <USelect
+                v-model="editForm.priority"
+                :items="PRIORITY_OPTIONS"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UFormField label="标签（逗号分隔）">
+            <UInput
+              v-model="editForm.tags"
+              class="w-full"
+              placeholder="frontend, bugfix"
+            />
+          </UFormField>
+          <UFormField label="负责人">
+            <UInput
+              v-model="editForm.assignee"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="描述">
+            <UTextarea
+              v-model="editForm.description"
+              :rows="5"
+              class="w-full"
+            />
+          </UFormField>
+          <div class="flex justify-end gap-2">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              @click="isEditing = false"
+            >
+              取消
+            </UButton>
+            <UButton
+              size="xs"
+              :loading="isSaving"
+              :disabled="!editForm.title.trim()"
+              @click="saveEdit"
+            >
+              保存
+            </UButton>
+          </div>
         </div>
 
         <!-- 分段控件（白底紧凑，同项目详情页） -->
