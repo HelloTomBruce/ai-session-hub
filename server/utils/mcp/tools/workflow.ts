@@ -1,13 +1,12 @@
 /**
- * workflow MCP 工具（RFC-003 W1）：向所有接入的 agent 暴露工作流通道 A 能力。
- * W1 action 面：create（建工作流+阶段任务+闸门登记）/ status（DAG 状态视图）/
- * list。run/pause/cancel 属于 W2/W3（通道 B 与调度器），本期不暴露。
+ * workflow MCP 工具（RFC-003 范围收敛版）：把多阶段任务打包为工作流——
+ * 阶段即任务、依赖自动翻译、闸门阶段完成后需人批红放行下游。
+ * 通道 A（拉取接力）：阶段就绪由在线 agent 经 workspace_task get_ready_tasks
+ * 认领执行。执行器/Run 派发（通道 B）已裁撤，如需无人值守另行立项。
  */
 import path from 'node:path'
-import { mcpLogger } from '../../mcp-logger'
 import { getProjectByPath } from '../../task-service/projects-store'
-import { createRun, listRuns } from '../../workflow-service/runs-store'
-import { probeAllExecutors } from '../../workflow-service/executors/executor-registry'
+import { mcpLogger } from '../../mcp-logger'
 import {
   createWorkflow,
   getWorkflowById,
@@ -32,16 +31,14 @@ function parseStages(raw: unknown): Array<Partial<WorkflowStage> & { title: stri
     const title = typeof rawStage.title === 'string' && rawStage.title.trim()
       ? rawStage.title.trim()
       : (() => { throw new Error(`stages[${i}].title 必填`) })()
-    const gate = typeof rawStage.gate === 'string' && rawStage.gate === 'approval' ? 'approval' as const : undefined
     const stage: Partial<WorkflowStage> & { title: string } = {
       id: typeof rawStage.id === 'string' && rawStage.id ? rawStage.id : `stage-${i + 1}`,
       title,
       dependsOn: Array.isArray(rawStage.dependsOn) ? (rawStage.dependsOn as string[]).map(String) : []
     }
-    if (typeof rawStage.taskId === 'string' && rawStage.taskId) stage.taskId = rawStage.taskId
     if (typeof rawStage.description === 'string') stage.description = rawStage.description
     if (typeof rawStage.priority === 'string') stage.priority = rawStage.priority as 'P0' | 'P1' | 'P2'
-    if (gate) stage.gate = gate
+    if (rawStage.gate === 'approval') stage.gate = 'approval'
     return stage
   })
 }
@@ -49,27 +46,21 @@ function parseStages(raw: unknown): Array<Partial<WorkflowStage> & { title: stri
 export const WorkflowTool: McpToolDefinition = {
   name: 'workflow',
   wrapsUntrusted: true,
-  description: `Create and track multi-stage workflows on the shared task board (channel A: pull-based relay — stages become regular tasks with dependencies; agents pick them up via workspace_task get_ready_tasks as dependencies complete).
+  description: `Package multi-stage plans into workflows on the shared task board (stages become regular tasks with automatic dependency translation; agents execute them via workspace_task as dependencies complete — pull channel).
 
 Actions:
-- create: define a workflow {name, stages[]}. Each stage: {title, description?, priority?, dependsOn: [stage ids], gate?: "approval"}. Stages are created (topological order) as regular tasks with translated dependencies. Use gate:"approval" on a stage to require human sign-off before downstream stages are released (human approves on the session-hub board).
-- status: per-stage live view {stageId, taskId, taskStatus, ready, blockedByApproval, dangling} — use this to report workflow progress.
+- create: define a workflow {name, stages[]}. Each stage: {title, description?, priority?, dependsOn: [stage ids], gate?: "approval"}. gate:"approval" = after the stage completes, downstream stages are held (blocked) until a human approves on the session-hub board.
+- status: per-stage live view {stageId, taskId, taskStatus, ready, blockedByApproval} — use this to report workflow progress.
 - list: workflows of a project.
-- run: start a run of a workflow (channel B — headless executor spawns agent CLI per stage). Returns runId with status "pending-confirm" — a human must confirm on the session-hub board before processes are spawned (agents can never self-start). ALWAYS confirm with the user before calling run.
-- runs: list runs of a workflow (stage statuses, executors, session bindings).
-- executors: probe available agent CLIs (pi/dsh/claude/codex) with versions.
-- pause/resume/cancel: lifecycle control of a run (runId required). cancel kills running executor processes and cancels pending stages; completed stages are kept.
 
-Workflow rules: stages flow automatically when dependencies complete (no polling needed — pull channel); gate approvals must be resolved by the human on the session-hub board (agents can never self-approve); after resolve the downstream task auto-resumes and becomes ready.`,
+Rules: stages flow automatically when dependencies complete (no polling needed); gate approvals are resolved ONLY by the human on the session-hub board (agents can never self-approve); after approval the blocked task auto-resumes and becomes ready for pickup.`,
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['create', 'status', 'list', 'run', 'runs', 'executors', 'pause', 'resume', 'cancel'], description: 'Action to perform' },
+      action: { type: 'string', enum: ['create', 'status', 'list'], description: 'Action to perform' },
       workspacePath: { type: 'string', description: 'Project root absolute path (required for create)' },
       projectId: { type: 'string', description: 'Project id — alternative filter for list' },
-      workflowId: { type: 'string', description: 'Workflow id, required for status/run/runs' },
-      executor: { type: 'string', description: 'run: preferred executor id (pi/dsh/claude/codex; probe first). Omit = pull-only channel A' },
-      permission: { type: 'string', enum: ['read-only', 'workspace-write', 'full'], description: 'run: executor permission level (default workspace-write)' },
+      workflowId: { type: 'string', description: 'Workflow id, required for status' },
       name: { type: 'string', description: 'create: workflow name' },
       description: { type: 'string', description: 'create: workflow description' },
       stages: {
@@ -86,7 +77,7 @@ Workflow rules: stages flow automatically when dependencies complete (no polling
           },
           required: ['title']
         },
-        description: 'create: workflow stages (topological order will be resolved automatically)'
+        description: 'create: workflow stages (dependency order resolved automatically)'
       }
     },
     required: ['action']
@@ -123,29 +114,19 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
     const pid = projectId ?? (ws ? getProjectByPath(ws)?.id : undefined)
     const workflows = listWorkflows(pid).map((w) => {
       const { stages } = getWorkflowStageStates(w)
-      return { ...w, stages }
-    })
-    return {
-      ok: true, action, count: workflows.length,
-      workflows: workflows.map(w => ({
-        id: w.id,
-        name: w.name,
-        status: w.status,
-        stages: w.stages.map(st => ({
+      return {
+        id: w.id, name: w.name, status: w.status,
+        stages: stages.map(st => ({
           id: st.id, taskId: st.taskId, title: st.title, taskStatus: st.taskStatus,
           ready: st.ready, blockedByApproval: st.blockedByApproval, dangling: st.dangling
         }))
-      })),
-      message: `${workflows.length} workflow(s)`
-    }
+      }
+    })
+    return { ok: true, action, count: workflows.length, workflows, message: `${workflows.length} workflow(s)` }
   }
 
   if (action === 'status') {
-    const workflowId = typeof args.workflowId === 'string' && args.workflowId
-      ? args.workflowId
-      : (() => {
-          throw new Error('Missing required \'workflowId\' for status')
-        })()
+    const workflowId = requireString(args, 'workflowId')
     const workflow = getWorkflowById(workflowId)
     if (!workflow) throw new Error(`Workflow ${workflowId} not found`)
     const { stages } = getWorkflowStageStates(workflow)
@@ -168,60 +149,11 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
     }
   }
 
-  if (action === 'run') {
-    const workflowId = requireString(args, 'workflowId')
-    // W2：无 preferredTool 或全部探测不可用时保持 pending-confirm 等人确认/转通道 A
-    const executorId = typeof args.executor === 'string' && args.executor ? args.executor : undefined
-    const run = createRun({ workflowId, preferredExecutor: executorId })
-    if (executorId) {
-      const probes = await probeAllExecutors()
-      const probe = probes.find(p => p.id === executorId)
-      if (!probe || !probe.available) {
-        return { ok: false, action, error: `executor ${executorId} 不可用: ${probe?.reason ?? 'unknown'}（可先调 executors action 探测）` }
-      }
-    }
-    return {
-      ok: true, action,
-      runId: run.id,
-      status: run.status,
-      stages: run.stages?.map(st => ({ stageId: st.stageId, taskId: st.taskId, status: st.status })),
-      message: `Run ${run.id} created (status: ${run.status}). `
-        + (executorId
-          ? `通道 B 预选 ${executorId}——人在 session-hub 确认后开始 spawn 进程。立即停止，不要轮询。`
-          : '未指定 executor：确认后将走通道 A（任务就绪由在线 agent 拉取）。立即停止，不要轮询。'),
-      nextStep: '人在 session-hub 前端或 REST POST /api/runs/:id/confirm 确认'
-    }
-  }
-
-  if (action === 'runs') {
-    const workflowId = typeof args.workflowId === 'string' && args.workflowId ? args.workflowId : undefined
-    const runs = listRuns(workflowId)
-    return {
-      ok: true, action, count: runs.length,
-      runs: runs.map(r => ({
-        id: r.id, status: r.status,
-        startedAt: r.startedAt, finishedAt: r.finishedAt,
-        stages: r.stages?.map(st => ({
-          stageId: st.stageId, taskId: st.taskId, status: st.status,
-          executor: st.executor, sessionId: st.sessionId, lastError: st.lastError
-        }))
-      }))
-    }
-  }
-
-  if (action === 'executors') {
-    return { ok: true, action, executors: await probeAllExecutors() }
-  }
-
   if (action === 'create') {
     const workspacePath = typeof args.workspacePath === 'string' && args.workspacePath
       ? path.resolve(args.workspacePath)
       : (() => { throw new Error('Missing required \'workspacePath\'') })()
-    const name = typeof args.name === 'string' && args.name.trim()
-      ? args.name.trim()
-      : (() => {
-          throw new Error('Missing required \'name\'')
-        })()
+    const name = requireString(args, 'name')
     const stages = parseStages(args.stages)
     const { workflow } = createWorkflow(workspacePath, {
       name,
@@ -236,18 +168,6 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
       message: `Workflow "${workflow.name}" created with ${workflow.stages.length} stage task(s)`
         + (gated > 0 ? ` and ${gated} approval gate(s)` : '')
         + `. Agents pick stages via get_ready_tasks as dependencies complete. Use status for progress.`
-    }
-  }
-
-  if (action === 'pause' || action === 'resume' || action === 'cancel') {
-    const runId = requireString(args, 'runId')
-    const { pauseRun, resumeRun, cancelRun } = await import('../../workflow-service/scheduler')
-    const fn = action === 'pause' ? pauseRun : action === 'resume' ? resumeRun : cancelRun
-    const run = fn(runId)
-    if (!run) throw new Error(`Run ${runId} 不存在或状态不允许 ${action}`)
-    return {
-      ok: true, action, runId: run.id, status: run.status,
-      message: `Run ${run.id} → ${run.status}`
     }
   }
 

@@ -285,34 +285,6 @@ CREATE TABLE IF NOT EXISTS workflows (
 );
 CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
 
-CREATE TABLE IF NOT EXISTS workflow_runs (
-  id TEXT PRIMARY KEY,
-  workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
-  status TEXT NOT NULL DEFAULT 'pending-confirm',
-  started_at TEXT,
-  finished_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_runs_workflow ON workflow_runs(workflow_id);
-
-CREATE TABLE IF NOT EXISTS workflow_stage_runs (
-  id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-  stage_id TEXT NOT NULL,
-  task_id TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
-  executor TEXT,
-  pid INTEGER,
-  attempt INTEGER NOT NULL DEFAULT 0,
-  permission TEXT DEFAULT 'workspace-write',
-  started_at TEXT,
-  finished_at TEXT,
-  last_error TEXT,
-  session_id TEXT,
-  created_at TEXT NOT NULL,
-  UNIQUE(run_id, stage_id)
-);
-CREATE INDEX IF NOT EXISTS idx_sruns_run ON workflow_stage_runs(run_id);
 
 
 `.trim()

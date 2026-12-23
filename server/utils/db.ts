@@ -200,8 +200,12 @@ function migrateV15(db: Database.Database): void {
 /**
  * v19：工作流 Run 两表（RFC-003 W2）。CREATE_SCHEMA_SQL 统一建表。
  */
-function migrateV19(_db: Database.Database): void {
-  logger.info('[DB] v19: workflow_runs & workflow_stage_runs ensured')
+function migrateV19(db: Database.Database): void {
+  // 通道 B（执行器/Run）已裁撤（RFC-003 范围收敛为任务规划）：
+  // 清理曾运行过 v19 过渡版的库中的两张表，防止死表残留
+  db.exec(`DROP TABLE IF EXISTS workflow_stage_runs`)
+  db.exec(`DROP TABLE IF EXISTS workflow_runs`)
+  logger.info('[DB] v19: executor run tables dropped (channel B removed)')
 }
 
 function migrateV18(_db: Database.Database): void {
