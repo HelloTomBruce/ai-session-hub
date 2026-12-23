@@ -1,4 +1,5 @@
 import { createRun } from '../../../utils/workflow-service/runs-store'
+import { evaluateRun } from '../../../utils/workflow-service/scheduler'
 import { getWorkflowById } from '../../../utils/workflow-service/store'
 import { optionalString } from '../../../utils/validate'
 
@@ -10,6 +11,8 @@ export default defineEventHandler(async (event) => {
   const body = await readJsonBody<Record<string, unknown>>(event).catch((): Record<string, unknown> => ({}))
   const executor = optionalString(body.executor, { field: 'executor', max: 40 })
   const run = createRun({ workflowId: id!, status: 'running' })
+  // 人工启动：创建即派发就绪阶段
+  evaluateRun(run.id)
   return {
     success: true,
     run,
