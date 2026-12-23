@@ -212,3 +212,142 @@ W1 单独成里程碑是刻意的：**通道 A 不依赖任何 headless 能力�
 - recall_memories / data-fence / secret-guard → ContextPack 组装与围栏
 - 会话聚合（sessions_cache + cwd）→ 回执关联与项目视图
 - MCP 双通道基建（streamable/SSE + instructions）→ workflow 工具即插即用
+
+---
+
+## 12. W1 详细设计（实现级，2026-12-23 补）
+
+> 范围：通道 A（纯拉取，零 headless）。验收标准——**仅靠在线 agent 拉取接力，跑通一个 3 阶段工作流**。
+> 本章达到 RFC-002 §3/§4 的实现级粒度，W2/W3（执行器/correlate）的等粒度设计在 W1 交付后补。
+
+### 12.1 核心设计决策：DAG 放行不引入新状态机
+
+`isTaskReady`（RFC-002 依赖判定：前置全部 done 且未被他锁）**本身就是通道 A 的放行语义**。工作流阶段 = 普通任务 + `dependsOn` 边，下游任务的「未放行」表达就是依赖未满足——不出现在 `get_ready_tasks`，任何 agent 都拿不到它。引擎在通道 A 只做两件新增的事：
+
+1. **打包持久化**：把「一组任务 + 依赖边 + 闸门」注册为 workflow（可查、可视化、可复用）
+2. **闸门联动**：`gate: "approval"` 的阶段完成后，自动对下游任务发起票拟（blocked 挂起），批红批准才恢复→下游依赖满足→放行
+
+**W1 明确不做**：`workflow_runs` 表（Run 语义 = 由各阶段任务状态推导，Run 持久化/attempt/pid 属于 W2 通道 B 的进程管理需求）；`tasks.meta` 反向引用（W2 接入执行器时才写入）；DAG SVG 可视化（W5，W1 用只读阶段列表 Tab）。
+
+### 12.2 存储 DDL（SCHEMA_VERSION 18）
+
+```sql
+CREATE TABLE IF NOT EXISTS workflows (
+  id          TEXT PRIMARY KEY,        -- wf-<sha256(project_id+name+ts)[:8]>
+  project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  stages      TEXT NOT NULL,           -- JSON，见下方结构
+  status      TEXT NOT NULL DEFAULT 'active',   -- active | done | archived
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id);
+```
+
+stages JSON 结构（自包含，任务 ID 创建后回填）：
+
+```ts
+interface WorkflowStage {
+  id: string              // stage-1, stage-2…
+  taskId?: string         // 引擎创建任务后回填（导入已有任务的工作流直接带）
+  title: string           // 下游任务的标题
+  description?: string
+  priority?: 'P0' | 'P1' | 'P2'
+  dependsOn: string[]     // 前驱 stage id（建任务时翻译成 task dependsOn）
+  gate?: 'approval'       // 阶段完成后对下游任务自动票拟；缺省无闸门
+}
+```
+
+幂等迁移：`migrateV18(db)` 仅确保版本戳推进（CREATE_SCHEMA_SQL IF NOT EXISTS 兜底），与 v16 同模式。
+
+### 12.3 模块与文件面
+
+```
+server/utils/workflow-service/
+  types.ts        # Workflow / WorkflowStage 类型
+  store.ts        # workflows 表 CRUD + stage→task 建立事务
+  gates.ts        # 闸门联动监听器（唯一的新逻辑）
+server/api/workflows/
+  index.post.ts   # 创建工作流（建任务 + 闸门登记）
+  index.get.ts    # 项目工作流列表（含每阶段实时状态）
+  [id].get.ts     # 单工作流 DAG 状态视图
+  [id].delete.ts  # 删除（仅删 workflow 记录，任务保留）
+server/utils/mcp/tools/workflow.ts   # W1 版 MCP 工具（create/status/list）
+app/pages/projects/[id].vue          # 新增「工作流」只读 Tab
+server/plugins/workflow-gates.ts     # nitro 插件：启动时注册闸门监听器
+```
+
+新建 `server/plugins/` 目录（nitro 插件机制，仓库首次使用）：启动时调用 `gates.register()`，把监听器挂进 task-service 事件总线——**这解决了「监听器只活在测试/调用方进程」的问题**，dev server 与 .output 生产进程各自持有常驻监听器。
+
+### 12.4 闸门联动逻辑（gates.ts，唯一的新状态逻辑）
+
+```
+onTaskEvent({ type: 'done', taskId }):
+  1. 查 workflows WHERE stages 含 taskId 且 status='active'
+  2. 对该 stage 的每个直接下游 stage：
+     a. 若 stage.gate !== 'approval' → 无动作（依赖 done 后 isTaskReady 自动放行）
+     b. 若 gate === 'approval'：
+        - 对下游 stage.taskId 调 requestApproval(
+            title: `闸门：${已完成任务标题} 是否放行「${下游任务标题}」`,
+            options: ['放行', '不放行，需调整'],
+            actor: 'workflow-engine')
+        - 下游任务 → blocked（RFC-002 既有语义），pending 去重防重复票拟
+  3. 若工作流全部 stage 任务 done → workflow.status = 'done'
+
+onTaskEvent({ type: 'deleted', taskId }):
+  workflow.status 不变；stages 中对应 stage 标记 dangling（status 视图显示「任务已删除」）
+```
+
+依赖既有语义（零新代码）：批准 → `approval-resolved` → 任务恢复 resumeStatus → 下游依赖 done → `isTaskReady` 放行；驳回 → 任务保持 blocked，agent 重新规划 → 重新 conclude → 再次触发 done 事件 → 再票拟（`pending-exists` 去重保证不会叠加）。
+
+**防抖**：done 事件可能在 agent 手动置 done 和 conclude 时各发一次——`requestApproval` 的 pending 去重 + 「票拟已存在则跳过」即天然防抖，无需额外去抖层。
+
+### 12.5 接口契约
+
+**MCP `workflow` 工具（W1 版，3 个 action）**：
+
+| action | 参数 | 行为 |
+|---|---|---|
+| `create` | projectId/workspacePath, name, stages[]（title/description/priority/dependsOn/gate） | 批量建任务（拓扑序）+ 建 workflow + stages 回填 taskId；响应返回 workflowId + 各 taskId |
+| `status` | workflowId | DAG 状态视图：每 stage {title, taskId, taskStatus, ready, blockedByApproval} |
+| `list` | projectId | 项目工作流列表 + 总体进度 |
+
+**REST**：同构三端点 + DELETE。批红仍走既有 `/api/tasks/:id/approval/:aid/resolve`（零新批红代码）。
+
+**创建即任务的依赖翻译**：stage.dependsOn 是 stage id，创建时按拓扑序建任务（前驱先建拿到 taskId），下游任务 `dependsOn = [前驱 taskId...]`——任务板的依赖判定、报告、历史全部原生复用。
+
+### 12.6 测试计划
+
+- `test/workflow/store.test.ts`：创建（拓扑序建任务/依赖翻译/回填）、状态视图（ready/blocked 判定）、全 done → workflow done
+- `test/workflow/gates.test.ts`（核心）：3 阶段链 + gate2=approval：
+  1. stage1 conclude → 断言 stage2 收到票拟且 blocked、stage3 仍依赖未满足
+  2. 批红批准 → 断言 stage2 恢复 in_progress/todo、进入就绪
+  3. stage2 conclude → stage3 无 gate → 直接就绪
+  4. 驳回路径：stage2 重新 conclude（防抖：二次票拟不叠加）
+  5. 删除任务 → deleted 事件 → 视图 dangling
+- 事件监听器经 events.ts 直连测试（不经 nitro 插件——插件仅是运行时注册壳）
+
+### 12.7 验收脚本（3 阶段接力演示）
+
+```
+需求 → agent 调 workflow.create：
+  stage-1 「设计上下文包格式」（无依赖）
+  stage-2 「实现打包器」（dependsOn: stage-1, gate: approval）
+  stage-3 「写集成测试」（dependsOn: stage-2）
+→ agent A 认领 stage-1，conclude
+→ 事件触发 gate：stage-2 blocked，前端批红审批 Tab 出现闸门票拟
+→ 人批准 → stage-2 就绪 → agent B（可以是另一个工具）认领、conclude
+→ stage-3 自动就绪 → agent C 认领完成
+→ workflow.status = done，status 视图全程可查
+全程零 headless、零新状态机代码。
+```
+
+### 12.8 W1 明确的遗留移交
+
+| 项 | 移交给 |
+|---|---|
+| workflow_runs 持久化（attempt/executor/pid/日志路径） | W2（通道 B 进程管理引入时） |
+| tasks.meta 写 runId/stageId | W2 |
+| workflow.pause/resume/cancel | W3（调度器存在后才有语义） |
+| DAG SVG 可视化 | W5 |
