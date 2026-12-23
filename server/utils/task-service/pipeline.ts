@@ -55,9 +55,12 @@ export function getTaskDependencyStatus(
   return { isReady: unfulfilledDeps.length === 0, unfulfilledDeps }
 }
 
-/** 已就绪 = 未完成且依赖全部 done */
+/**
+ * 已就绪 = 未完成、未被闸门票拟挂起（blocked = 等人批红，agent 不可领取）
+ * 且依赖全部 done。
+ */
 export function isTaskReady(task: ProjectTask, allTasks: ProjectTask[]): boolean {
-  if (task.status === 'done' || task.status === 'archived') return false
+  if (task.status === 'done' || task.status === 'archived' || task.status === 'blocked') return false
   return getTaskDependencyStatus(task, allTasks).isReady
 }
 
