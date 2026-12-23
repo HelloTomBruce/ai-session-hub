@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
  * 任务编辑弹窗（RFC-002）：编辑标题/描述/状态/优先级/标签/负责人。
+ * 加载失败保留弹窗展示错误态，可重试或关闭。
  * 由 /tasks、/projects/[id] 的卡片铅笔按钮触发。
  */
 const props = defineProps<{
@@ -16,7 +17,9 @@ const open = computed({
 })
 
 const toast = useToast()
+const { patchTask, getTask } = useTaskApi()
 const isSaving = ref(false)
+const loadError = ref('')
 
 const form = reactive({
   title: '',
@@ -41,44 +44,36 @@ const PRIORITY_OPTIONS = [
   { label: 'P2', value: 'P2' }
 ]
 
-const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
-
-// 加载当前值
-onMounted(async () => {
+async function loadTask(): Promise<void> {
+  loadError.value = ''
   try {
-    const res = await rawFetch(`/api/tasks/${props.taskId}`, {
-      query: { workspacePath: props.workspacePath }
-    }) as { success: boolean, task: Record<string, string | string[] | undefined> }
-    const t = res.task
-    form.title = (t.title as string) ?? ''
-    form.description = (t.description as string) ?? ''
-    form.status = (t.status as string) ?? 'todo'
-    form.priority = (t.priority as string) ?? 'P1'
-    form.tags = Array.isArray(t.tags) ? (t.tags as string[]).join(', ') : ''
-    form.assignee = (t.assignee as string) ?? ''
+    const t = await getTask(props.taskId, props.workspacePath)
+    form.title = t.title ?? ''
+    form.description = t.description ?? ''
+    form.status = t.status ?? 'todo'
+    form.priority = t.priority ?? 'P1'
+    form.tags = Array.isArray(t.tags) ? t.tags.join(', ') : ''
+    form.assignee = t.assignee ?? ''
   } catch {
-    toast.add({ title: '加载任务失败', color: 'error' })
-    emit('close')
+    loadError.value = '加载任务失败（可能已被删除或网络异常），请重试或关闭弹窗。'
   }
-})
+}
+
+onMounted(loadTask)
 
 async function save(): Promise<void> {
   if (!form.title.trim()) return
   isSaving.value = true
   try {
-    await rawFetch(`/api/tasks/${props.taskId}`, {
-      method: 'PATCH',
-      query: { workspacePath: props.workspacePath },
-      body: {
-        title: form.title.trim(),
-        description: form.description,
-        status: form.status,
-        priority: form.priority,
-        tags: form.tags.split(/[,，]/).map(x => x.trim()).filter(Boolean),
-        assignee: form.assignee.trim() || undefined,
-        actor: 'human'
-      }
-    })
+    await patchTask(props.taskId, {
+      title: form.title.trim(),
+      description: form.description,
+      status: form.status,
+      priority: form.priority,
+      tags: form.tags.split(/[,，]/).map(x => x.trim()).filter(Boolean),
+      assignee: form.assignee.trim() || undefined,
+      actor: 'human'
+    }, props.workspacePath)
     toast.add({ title: '任务已更新', color: 'success', icon: 'i-lucide-check-circle-2' })
     emit('saved')
     emit('close')
@@ -97,7 +92,35 @@ async function save(): Promise<void> {
     :ui="{ content: 'w-full max-w-lg' }"
   >
     <template #body>
-      <div class="space-y-4">
+      <div
+        v-if="loadError"
+        class="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-3 text-sm text-red-700 dark:text-red-300"
+      >
+        {{ loadError }}
+        <div class="mt-2 flex gap-2">
+          <UButton
+            size="xs"
+            variant="outline"
+            color="neutral"
+            @click="loadTask"
+          >
+            重试
+          </UButton>
+          <UButton
+            size="xs"
+            color="error"
+            variant="ghost"
+            @click="emit('close')"
+          >
+            关闭
+          </UButton>
+        </div>
+      </div>
+      <form
+        v-else
+        class="space-y-4"
+        @submit.prevent="save"
+      >
         <UFormField
           label="标题"
           required
@@ -143,9 +166,12 @@ async function save(): Promise<void> {
             class="w-full"
           />
         </UFormField>
-      </div>
+      </form>
     </template>
-    <template #footer>
+    <template
+      v-if="!loadError"
+      #footer
+    >
       <div class="w-full flex justify-end gap-2">
         <UButton
           color="neutral"

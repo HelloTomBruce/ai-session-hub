@@ -13,10 +13,16 @@ interface TaskItem {
 
 const statusFilter = ref('all')
 const searchQuery = ref('')
-const editTarget = ref<TaskItem | null>(null)
+
+// 弹窗状态机：detail（查看详情）/ edit（编辑）
+const activeModal = ref<{ type: 'detail' | 'edit', task: TaskItem } | null>(null)
 
 function openEdit(t: TaskItem) {
-  editTarget.value = t
+  activeModal.value = { type: 'edit', task: t }
+}
+
+function openDetail(t: TaskItem) {
+  activeModal.value = { type: 'detail', task: t }
 }
 
 const PAGE_SIZE = 50
@@ -112,6 +118,7 @@ const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE
         v-for="t in tasks"
         :key="t.id + t.updatedAt"
         :task="{ ...t, workspacePath: t.workspacePath }"
+        @open="openDetail(t)"
         @edit="openEdit(t)"
         @changed="refreshList()"
       />
@@ -144,11 +151,18 @@ const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE
         />
       </div>
     </div>
+    <TasksTaskDetailDrawer
+      v-if="activeModal?.type === 'detail'"
+      :task-id="activeModal.task.id"
+      :workspace-path="activeModal.task.workspacePath ?? ''"
+      @close="activeModal = null"
+      @changed="refreshList()"
+    />
     <TasksTaskEditModal
-      v-if="editTarget"
-      :task-id="editTarget.id"
-      :workspace-path="editTarget.workspacePath ?? ''"
-      @close="editTarget = null"
+      v-else-if="activeModal?.type === 'edit'"
+      :task-id="activeModal.task.id"
+      :workspace-path="activeModal.task.workspacePath ?? ''"
+      @close="activeModal = null"
       @saved="refreshList()"
     />
   </div>

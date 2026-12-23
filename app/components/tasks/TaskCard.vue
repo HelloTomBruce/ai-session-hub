@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 任务卡片（RFC-002 UI）：紧凑卡片 + 悬停操作按钮。
- * 编辑弹出独立小弹窗（emit edit），删除二次确认（useConfirm）。
+ * 点击主体打开详情弹窗；编辑弹出独立小弹窗（emit edit）；
+ * 删除需 useConfirm 二次确认。
  */
 interface TaskCardData {
   id: string
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 
 const toast = useToast()
 const { confirm } = useConfirm()
+const { deleteTask } = useTaskApi()
 const isHovering = ref(false)
 const isDeleting = ref(false)
 
@@ -55,21 +57,16 @@ const hasPendingApproval = computed(() =>
   (props.task.approvals ?? []).some(a => a.status === 'pending')
 )
 
-const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
-
 async function handleDelete(): Promise<void> {
   if (!props.task.workspacePath) return
   const ok = await confirm({
     title: `删除任务 ${props.task.id}？`,
-    description: '删除不可恢复；关联的工作流阶段会标记为悬空。'
+    description: '删除不可恢复。'
   })
   if (!ok) return
   isDeleting.value = true
   try {
-    await rawFetch(`/api/tasks/${props.task.id}`, {
-      method: 'DELETE',
-      query: { workspacePath: props.task.workspacePath }
-    })
+    await deleteTask(props.task.id, props.task.workspacePath)
     toast.add({ title: '已删除', color: 'neutral', icon: 'i-lucide-trash-2' })
     emit('changed')
   } catch (err) {
@@ -88,6 +85,7 @@ async function handleDelete(): Promise<void> {
       : 'border-zinc-200/80 dark:border-zinc-800/80 shadow-xs'"
     @mouseenter="isHovering = true"
     @mouseleave="isHovering = false"
+    @click="emit('open')"
   >
     <!-- 悬停操作按钮 -->
     <div
@@ -98,7 +96,7 @@ async function handleDelete(): Promise<void> {
         color="neutral"
         variant="ghost"
         icon="i-lucide-pencil"
-        class="w-7 h-7 p-0 flex items-center justify-center"
+        class="min-w-7 min-h-7 w-7 h-7 p-0 flex items-center justify-center shrink-0"
         @click.stop="emit('edit')"
       />
       <UButton
@@ -106,7 +104,7 @@ async function handleDelete(): Promise<void> {
         color="error"
         variant="ghost"
         icon="i-lucide-trash-2"
-        class="w-7 h-7 p-0 flex items-center justify-center"
+        class="min-w-7 min-h-7 w-7 h-7 p-0 flex items-center justify-center shrink-0"
         :loading="isDeleting"
         @click.stop="handleDelete"
       />
