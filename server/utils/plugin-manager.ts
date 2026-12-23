@@ -1,4 +1,6 @@
 import { logger } from './logger'
+import type { SessionPluginManifest } from '@session-hub/core'
+
 import { hubHome } from './db'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -372,6 +374,17 @@ export class PluginManager {
     }
 
     return list
+  }
+
+  /**
+   * 轻量访问器：仅返回 manifest 与启用状态，不做 isAvailable() 数据目录扫描。
+   * 供工作流执行器派生等「只要声明不要扫描」的场景使用。
+   */
+  getPluginDeclarations(): Array<{ manifest: SessionPluginManifest, isEnabled: boolean }> {
+    return [...this.plugins.values()].map(plugin => ({
+      manifest: plugin.manifest,
+      isEnabled: this.enabledStates.get(plugin.manifest.id) !== false
+    }))
   }
 
   getPluginsStatus(): PluginStatusInfo[] {

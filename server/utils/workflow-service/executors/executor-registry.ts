@@ -22,7 +22,7 @@ export function registerExecutor(executor: WorkflowExecutor): void {
 
 /** 从插件 manifest.headless 声明生成适配器（无声明返回 undefined） */
 function pluginDerived(id: string): WorkflowExecutor | undefined {
-  const status = pluginManager.getPluginsStatus().find(p => p.manifest.id === id)
+  const status = pluginManager.getPluginDeclarations().find(p => p.manifest.id === id)
   if (!status) return undefined
   const spec = status.manifest.headless
   if (!spec) return undefined
@@ -33,7 +33,7 @@ function pluginDerived(id: string): WorkflowExecutor | undefined {
     buildCommand: (promptFile, opts) => ({
       cmd: spec.command,
       args: [
-        ...spec.args.map(a => a.replaceAll('{promptFile}', promptFile)),
+        ...spec.args.map((a: string) => a.replaceAll('{promptFile}', promptFile)),
         ...(spec.permissionArgs?.[opts.permission as 'read-only' | 'workspace-write' | 'full'] ?? [])
       ]
     }),
@@ -63,7 +63,7 @@ export function getExecutor(id: string): WorkflowExecutor | undefined {
 
 export function availableExecutorIds(): string[] {
   const ids = new Set<string>([...manual.keys()])
-  for (const p of pluginManager.getPluginsStatus()) {
+  for (const p of pluginManager.getPluginDeclarations()) {
     if (p.manifest.headless) ids.add(p.manifest.id)
   }
   return [...ids]
