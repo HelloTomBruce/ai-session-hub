@@ -13,7 +13,6 @@ interface TaskItem {
 
 const statusFilter = ref('all')
 const searchQuery = ref('')
-const selectedTask = ref<{ id: string, workspacePath: string } | null>(null)
 
 const PAGE_SIZE = 50
 const page = ref(0)
@@ -48,29 +47,9 @@ const { data: res, refresh: refreshList } = await useFetch<{
   }))
 })
 
-const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
 const tasks = computed(() => res.value?.tasks ?? [])
 const matched = computed(() => res.value?.matched ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE)))
-
-function handleCardAction(action: 'open' | 'edit' | 'delete', t: TaskItem) {
-  if (!t.workspacePath) return
-  if (action === 'delete') {
-    useToast().add({ title: '确认删除？', description: `点击确认删除 ${t.id}`, color: 'warning', actions: [
-      { label: '确认删除', color: 'error', onClick: async () => {
-        try {
-          await rawFetch(`/api/tasks/${t.id}`, { method: 'DELETE', query: { workspacePath: t.workspacePath } })
-          refreshList()
-        } catch (e) {
-          useToast().add({ title: '删除失败', description: String(e), color: 'error' })
-        }
-      } },
-      { label: '取消', color: 'neutral' }
-    ] })
-  } else {
-    selectedTask.value = { id: t.id, workspacePath: t.workspacePath }
-  }
-}
 </script>
 
 <template>
@@ -128,9 +107,7 @@ function handleCardAction(action: 'open' | 'edit' | 'delete', t: TaskItem) {
         v-for="t in tasks"
         :key="t.id + t.updatedAt"
         :task="{ ...t, workspacePath: t.workspacePath }"
-        @open="handleCardAction('open', t)"
-        @edit="handleCardAction('edit', t)"
-        @delete="handleCardAction('delete', t)"
+        @changed="refreshList()"
       />
     </div>
 
@@ -161,12 +138,5 @@ function handleCardAction(action: 'open' | 'edit' | 'delete', t: TaskItem) {
         />
       </div>
     </div>
-
-    <TasksTaskDetailDrawer
-      :task-id="selectedTask?.id ?? null"
-      :workspace-path="selectedTask?.workspacePath ?? ''"
-      @close="selectedTask = null"
-      @changed="refreshList()"
-    />
   </div>
 </template>

@@ -59,7 +59,6 @@ const { data: tasksRes, refresh: refreshTasks } = await useFetch<{ success: bool
     offset: page.value * PAGE_SIZE
   }))
 })
-const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
 const tasks = computed(() => tasksRes.value?.tasks ?? [])
 const matched = computed(() => tasksRes.value?.matched ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE)))
@@ -75,25 +74,6 @@ const STATUS_META: Record<string, { label: string, class: string }> = {
 
 function fmt(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
-}
-
-function handleCardDelete(t: { id: string }) {
-  useToast().add({
-    title: `确认删除 ${t.id}？`,
-    description: '删除不可恢复；关联的工作流阶段会标记为悬空。',
-    color: 'warning',
-    actions: [
-      { label: '确认删除', color: 'error', onClick: async () => {
-        try {
-          await rawFetch(`/api/tasks/${t.id}`, { method: 'DELETE', query: { workspacePath } })
-          refreshAll()
-        } catch (err) {
-          useToast().add({ title: '删除失败', description: String(err), color: 'error' })
-        }
-      } },
-      { label: '取消', color: 'neutral' }
-    ]
-  })
 }
 
 function refreshAll() {
@@ -303,9 +283,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
           v-for="t in tasks"
           :key="t.id + t.updatedAt"
           :task="{ ...t, workspacePath }"
-          @open="selectedTaskId = t.id"
-          @edit="selectedTaskId = t.id"
-          @delete="handleCardDelete(t)"
+          @changed="refreshAll()"
         />
       </div>
       <p
