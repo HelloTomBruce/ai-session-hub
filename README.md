@@ -66,7 +66,12 @@
 - 开启后支持多类 LLM Provider（OpenAI / Anthropic / Gemini / OpenAI 兼容端点），设置页可先做连通性自检，报告本地持久化。
 - 「设置 → 模型 → 模型总开关」运行时控制全部 LLM 功能（诊断 / 评估 / 收割抽取 / 蒸馏），关闭时自动收割仍以确定性启发式质量门生成候选草稿。
 
-### 6. 🔌 内置 MCP 服务端（Streamable HTTP 推荐，SSE 已弃用）
+### 6. 📋 跨工具工作流与任务看板
+- **共享任务看板**：`workspace_task` MCP 工具让所有接入的 agent 工具在同一个看板上创建、认领、交接任务（认领租约防冲突、结构化冲突响应）。
+- **工作流编排**：`workflow` MCP 工具把多阶段任务打包为工作流——阶段即任务、依赖自动翻译、`gate` 闸门阶段完成后需人工批红放行下游；阶段就绪后由在线 agent 拉取接力。
+- **项目维度聚合**：任务、会话、决策按项目聚合，项目详情页直观展示进展、批红待办与决策链。使用指南见 [docs/guides/workflows.md](./docs/guides/workflows.md)。
+
+### 7. 🔌 内置 MCP 服务端（Streamable HTTP 推荐，SSE 已弃用）
 - 内置 `/api/mcp/streamable` 端点（Streamable HTTP，推荐），支持 Model Context Protocol (MCP) 标准协议。
 - `/api/mcp/sse`（旧版 SSE）**已弃用**：保留兼容但响应头带 `Deprecation` / `Sunset: 2027-06-30` / `Link: rel="successor-version"`；新客户端一律接 Streamable HTTP。
 - 内置工具覆盖记忆召回/写入/反馈（`recall_memories`、`save_memory`、`get_memory`、`rate_memory`、`search_memory_graph`、`capture_session_insight`）、知识库（`search_knowledge_vault`、`get_project_adrs`、`distill_knowledge`）、会话检索（`search_sessions_fts`、`get_session_details`、`list_sessions`）与系统状态（`get_hub_stats`、`evaluate_session_value`）。
