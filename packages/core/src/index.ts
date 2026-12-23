@@ -83,6 +83,18 @@ export interface UpdateSessionPayload {
   title?: string
 }
 
+/** 工作流执行器声明（RFC-003）：有此声明的 CLI 插件可作为工作流通道 B 执行器 */
+export interface PluginHeadlessSpec {
+  /** headless CLI 命令（必须在服务进程 PATH 中） */
+  command: string
+  /** 参数模板，{promptFile} 占位符会被替换为上下文包文件路径 */
+  args: string[]
+  /** 权限档位 → 附加参数 */
+  permissionArgs?: Partial<Record<'read-only' | 'workspace-write' | 'full', string[]>>
+  /** 从输出提取 sessionId 的正则（可选） */
+  sessionHintRegex?: string
+}
+
 export interface SessionPluginManifest {
   id: string
   name: string
@@ -95,6 +107,8 @@ export interface SessionPluginManifest {
   homepage?: string
   type?: 'builtin' | 'template-jsonl' | 'template-sqlite' | 'custom' | 'npm'
   defaultEnabled?: boolean
+  /** 声明后可作为工作流执行器（通道 B headless 接力）；缺省 = 不支持 */
+  headless?: PluginHeadlessSpec
 }
 
 export interface SessionPlugin {

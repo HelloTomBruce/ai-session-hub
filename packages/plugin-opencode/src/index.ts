@@ -108,6 +108,10 @@ interface OpenCodeV2ContentItem {
 export class OpenCodePlugin implements SessionPlugin {
   readonly manifest: SessionPluginManifest = {
     id: 'opencode',
+    headless: {
+      command: 'opencode',
+      args: ['run', '{promptFile}']
+    },
     name: 'OpenCode CLI',
     category: 'cli',
     icon: 'i-lucide-code-2',

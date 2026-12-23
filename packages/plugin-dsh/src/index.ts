@@ -156,6 +156,11 @@ function parseToolResult(event: DshEvent): { callId: string, text: string, isErr
 export class DshPlugin implements SessionPlugin {
   readonly manifest: SessionPluginManifest = {
     id: 'dsh',
+    headless: {
+      command: 'dsh',
+      args: ['-p', '{promptFile}'],
+      sessionHintRegex: 'session[ -]([a-z0-9-]{8,})'
+    },
     name: 'DeepSeek Harness',
     category: 'cli',
     icon: 'i-simple-icons-deepseek',

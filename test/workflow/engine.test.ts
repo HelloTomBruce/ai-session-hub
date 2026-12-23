@@ -118,6 +118,23 @@ test('claim 闭环：派发前引擎认领、回执后释放', async () => {
   assert.ok(!task.claim || task.claim.owner !== ENGINE_CLAIM_OWNER, '回执后不应残留引擎租约')
 })
 
+test('执行器来源对齐：插件 headless 声明自动派生（含启用要求）', async () => {
+  const { availableExecutorIds, getExecutor, runWithExecutor }
+    = await import('../../server/utils/workflow-service/executors/executor-registry')
+  const ids = availableExecutorIds()
+  // 声明了 headless 的 CLI 插件（pi/dsh/claude/codex/opencode）必须出现在执行器清单
+  for (const id of ['pi', 'dsh', 'claude', 'codex', 'opencode']) {
+    assert.ok(ids.includes(id), `declared plugin ${id} 应派生为执行器`)
+    assert.ok(getExecutor(id), `${id} 应可获取`)
+  }
+  // 无 headless 声明的插件（workbuddy 桌面端）不应出现
+  assert.ok(!ids.includes('workbuddy'), '桌面端插件不应派生为执行器')
+  // 未注册的执行器调用报错
+  await assert.rejects(
+    () => runWithExecutor('nonexistent-cli', { runId: 'r', stageRunId: 'sr', taskId: 't', title: 'x', cwd: WS }, '', { timeoutMs: 1000, permission: 'workspace-write', onLog: () => {} })
+  )
+})
+
 test('回执失败 → stageRun failed + lastError（W3 决策重试/降级）', async () => {
   ensureWorkflow()
   mockExecutor('mock-fail', [{ ok: false, lastError: 'boom' }])

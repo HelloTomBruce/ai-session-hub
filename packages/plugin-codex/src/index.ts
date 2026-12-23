@@ -32,6 +32,14 @@ interface CodexThreadRow {
 export class CodexPlugin implements SessionPlugin {
   readonly manifest: SessionPluginManifest = {
     id: 'codex',
+    headless: {
+      command: 'codex',
+      args: ['exec', '{promptFile}'],
+      permissionArgs: {
+        'read-only': ['--sandbox', 'read-only'],
+        'full': ['--sandbox', 'danger-full-access']
+      }
+    },
     name: 'Codex App',
     category: 'app',
     icon: 'i-lucide-cpu',

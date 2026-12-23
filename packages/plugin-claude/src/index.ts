@@ -50,6 +50,15 @@ interface ClaudeJsonlLine {
 export class ClaudePlugin implements SessionPlugin {
   readonly manifest: SessionPluginManifest = {
     id: 'claude',
+    headless: {
+      command: 'claude',
+      args: ['-p', '{promptFile}'],
+      permissionArgs: {
+        'read-only': ['--permission-mode', 'plan'],
+        'full': ['--dangerously-skip-permissions']
+      },
+      sessionHintRegex: 'session[ -]id:?\\s*([a-z0-9-]{8,})'
+    },
     name: 'Claude Code',
     category: 'cli',
     icon: 'i-lucide-bot',

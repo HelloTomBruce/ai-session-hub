@@ -228,12 +228,12 @@ watch(() => props.open, (open) => {
               <div class="flex items-center gap-2">
                 <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 font-mono">{{ ex.id }}</span>
                 <UBadge
-                  :color="ex.available ? 'success' : 'neutral'"
+                  :color="ex.available ? 'success' : 'primary'"
                   variant="subtle"
                   size="xs"
                   class="text-[10px] whitespace-nowrap shrink-0"
                 >
-                  {{ ex.available ? '可用' : '不可用' }}
+                  {{ ex.available ? '可用' : (ex.reason?.includes('未启用') ? '插件未启用' : '不可用') }}
                 </UBadge>
               </div>
               <p class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">

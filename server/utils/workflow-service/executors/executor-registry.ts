@@ -1,10 +1,97 @@
 /**
- * Executor 注册表（RFC-003 §13.2）：内置 CLI 适配器 + 测试 mock 注入口。
- * probe 结果缓存 60s（cli-base）。
+ * Executor 注册表（RFC-003 §13.2 + 声明式对齐）：
+ *
+ * 执行器来源于两处：
+ * 1. 插件声明式——SessionPluginManifest.headless（唯一的正式来源）；
+ *    且插件必须启用（isEnabled）才可作为执行器，未启用返回不可用。
+ * 2. 手工/测试注入——registerExecutor()（mock 与 generic 逃生门）。
+ *
+ * 探测缓存 60s（cli-base）。
  */
+import { pluginManager } from '../../plugin-manager'
 import { probeCli, runCli } from './cli-base'
 import type { CliAdapterConfig } from './cli-base'
 import type { ExecutorProbe, ExecutorReceipt, ExecutorRunOptions, StageDispatchInfo, WorkflowExecutor } from './executor-types'
+
+/** 手工/测试注册（优先级高于插件声明：同 id 覆盖） */
+const manual = new Map<string, WorkflowExecutor>()
+
+export function registerExecutor(executor: WorkflowExecutor): void {
+  manual.set(executor.id, executor)
+}
+
+/** 从插件 manifest.headless 声明生成适配器（无声明返回 undefined） */
+function pluginDerived(id: string): WorkflowExecutor | undefined {
+  const status = pluginManager.getPluginsStatus().find(p => p.manifest.id === id)
+  if (!status) return undefined
+  const spec = status.manifest.headless
+  if (!spec) return undefined
+
+  const config: CliAdapterConfig = {
+    id,
+    probeCmd: [spec.command, '--version'],
+    buildCommand: (promptFile, opts) => ({
+      cmd: spec.command,
+      args: [
+        ...spec.args.map(a => a.replaceAll('{promptFile}', promptFile)),
+        ...(spec.permissionArgs?.[opts.permission as 'read-only' | 'workspace-write' | 'full'] ?? [])
+      ]
+    }),
+    ...(spec.sessionHintRegex
+      ? {
+          extractSessionId: (out: string) => new RegExp(spec.sessionHintRegex!).exec(out)?.[1]
+        }
+      : {})
+  }
+
+  const executor = makeCliExecutor(config)
+
+  // 插件未启用 → 执行器不可用（声明了但被关闭 ≠ 支持）
+  if (!status.isEnabled) {
+    return {
+      id,
+      probe: async () => ({ available: false, reason: '插件未启用（设置弹窗可开启）' }),
+      run: async () => ({ ok: false, durationMs: 0, lastError: '插件未启用' })
+    }
+  }
+  return executor
+}
+
+export function getExecutor(id: string): WorkflowExecutor | undefined {
+  return manual.get(id) ?? pluginDerived(id)
+}
+
+export function availableExecutorIds(): string[] {
+  const ids = new Set<string>([...manual.keys()])
+  for (const p of pluginManager.getPluginsStatus()) {
+    if (p.manifest.headless) ids.add(p.manifest.id)
+  }
+  return [...ids]
+}
+
+export async function probeAllExecutors(): Promise<Array<{ id: string } & ExecutorProbe>> {
+  const ids = availableExecutorIds()
+  return Promise.all(ids.map(async (id) => {
+    const executor = getExecutor(id)
+    if (!executor) return { id, available: false, reason: 'unknown' }
+    return { id, ...(await executor.probe()) }
+  }))
+}
+
+export async function runWithExecutor(
+  executorId: string,
+  stage: StageDispatchInfo,
+  pack: string,
+  opts: ExecutorRunOptions
+): Promise<ExecutorReceipt> {
+  const executor = getExecutor(executorId)
+  if (!executor) throw new Error(`Executor ${executorId} not registered`)
+  return executor.run(stage, pack, opts)
+}
+
+// ---------------------------------------------------------------------------
+// CLI 基座复用（从 manifest 声明生成）
+// ---------------------------------------------------------------------------
 
 function makeCliExecutor(config: CliAdapterConfig): WorkflowExecutor {
   return {
@@ -12,87 +99,4 @@ function makeCliExecutor(config: CliAdapterConfig): WorkflowExecutor {
     probe: () => probeCli(config),
     run: (stage, pack, opts) => runCli(config, stage, pack, opts)
   }
-}
-
-/** 各工具命令映射：flag 以 probe 实测为准，注释标 best-effort */
-const BUILTIN: CliAdapterConfig[] = [
-  {
-    id: 'pi',
-    probeCmd: ['pi', '--version'],
-    buildCommand: (promptFile, opts) => ({
-      // best-effort：pi 无头执行（正式 flag 以实测回写）
-      cmd: 'pi',
-      args: ['-p', promptFile, ...(opts.permission === 'full' ? ['--yolo'] : [])]
-    }),
-    extractSessionId: out => /session[ :]+([a-z0-9-]{8,})/i.exec(out)?.[1]
-  },
-  {
-    id: 'dsh',
-    probeCmd: ['dsh', '--version'],
-    buildCommand: promptFile => ({
-      // best-effort：DSH CLI 非交互调用（以实测回写）
-      cmd: 'dsh',
-      args: ['-p', promptFile]
-    }),
-    extractSessionId: out => /session[ -]([a-z0-9-]{8,})/i.exec(out)?.[1]
-  },
-  {
-    id: 'claude',
-    probeCmd: ['claude', '--version'],
-    buildCommand: (promptFile, opts) => ({
-      cmd: 'claude',
-      args: ['-p', promptFile,
-        ...(opts.permission === 'full'
-          ? ['--dangerously-skip-permissions']
-          : opts.permission === 'read-only' ? ['--permission-mode', 'plan'] : [])]
-    }),
-    extractSessionId: out => /session[ -]id:?\s*([a-z0-9-]{8,})/i.exec(out)?.[1]
-  },
-  {
-    id: 'codex',
-    probeCmd: ['codex', '--version'],
-    buildCommand: (promptFile, opts) => ({
-      cmd: 'codex',
-      args: ['exec', promptFile,
-        ...(opts.permission === 'read-only'
-          ? ['--sandbox', 'read-only']
-          : opts.permission === 'full' ? ['--sandbox', 'danger-full-access'] : [])]
-    })
-  }
-]
-
-const registered = new Map<string, WorkflowExecutor>()
-for (const cfg of BUILTIN) registered.set(cfg.id, makeCliExecutor(cfg))
-
-/** 测试注入 mock executor */
-export function registerExecutor(executor: WorkflowExecutor): void {
-  registered.set(executor.id, executor)
-}
-
-export function getExecutor(id: string): WorkflowExecutor | undefined {
-  return registered.get(id)
-}
-
-export function availableExecutorIds(): string[] {
-  return [...registered.keys()]
-}
-
-/** 全量探测（GET /api/executors） */
-export async function probeAllExecutors(): Promise<Array<{ id: string } & ExecutorProbe>> {
-  return Promise.all([...registered.values()].map(async ex => ({
-    id: ex.id,
-    ...(await ex.probe())
-  })))
-}
-
-/** 便捷执行（engine 派发用） */
-export async function runWithExecutor(
-  executorId: string,
-  stage: StageDispatchInfo,
-  pack: string,
-  opts: ExecutorRunOptions
-): Promise<ExecutorReceipt> {
-  const executor = registered.get(executorId)
-  if (!executor) throw new Error(`Executor ${executorId} not registered`)
-  return executor.run(stage, pack, opts)
 }

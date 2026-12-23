@@ -64,6 +64,12 @@ const PI_ROLE_MAP: Record<PiNativeRole, SessionMessage['role']> = {
 export class PiPlugin implements SessionPlugin {
   readonly manifest: SessionPluginManifest = {
     id: 'pi',
+    headless: {
+      command: 'pi',
+      args: ['-p', '{promptFile}'],
+      permissionArgs: { full: ['--yolo'] },
+      sessionHintRegex: 'session[ :]+([a-z0-9-]{8,})'
+    },
     name: 'Pi CLI',
     category: 'cli',
     icon: 'i-lucide-terminal',
