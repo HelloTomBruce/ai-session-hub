@@ -106,17 +106,23 @@ async function createProject() {
       <div class="flex items-center gap-2">
         <UButton
           icon="i-lucide-search-check"
-          label="从会话识别"
+          color="neutral"
+          size="sm"
           variant="outline"
           :loading="isDiscovering"
           @click="discover"
-        />
+        >
+          从会话识别
+        </UButton>
         <UButton
           icon="i-lucide-plus"
-          label="新建项目"
-          variant="solid"
+          color="neutral"
+          size="sm"
+          variant="outline"
           @click="isCreateOpen = true"
-        />
+        >
+          新建项目
+        </UButton>
       </div>
     </div>
 
