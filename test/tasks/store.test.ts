@@ -185,7 +185,7 @@ test('createTasks 批量创建', () => {
 
 test('deleteTask 触发 deleted 事件（RFC-003 调度器依赖）', async () => {
   const events: TaskEvent[] = []
-  onTaskEvent((e) => events.push(e))
+  onTaskEvent(e => events.push(e))
   const t = createTask(WS, { title: 'to be deleted' })
   assert.equal(deleteTask(WS, t.id), true)
   assert.ok(events.some(e => e.type === 'deleted' && e.taskId === t.id), '删除必须发 deleted 事件')
