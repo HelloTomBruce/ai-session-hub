@@ -149,12 +149,14 @@ async function save(): Promise<void> {
       <div class="flex justify-end gap-2">
         <UButton
           color="neutral"
-          variant="ghost"
+          size="sm"
+          variant="outline"
           @click="emit('close')"
         >
           取消
         </UButton>
         <UButton
+          size="sm"
           :loading="isSaving"
           :disabled="!form.title.trim()"
           @click="save"
