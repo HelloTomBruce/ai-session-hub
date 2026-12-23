@@ -146,7 +146,7 @@ async function save(): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div class="w-full flex justify-end gap-2">
         <UButton
           color="neutral"
           size="sm"
@@ -157,6 +157,7 @@ async function save(): Promise<void> {
         </UButton>
         <UButton
           size="sm"
+          class="bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
           :loading="isSaving"
           :disabled="!form.title.trim()"
           @click="save"
