@@ -111,6 +111,11 @@ async function resolveApproval(ws: string, taskId: string, approvalId: string, o
 const workspacePath = computed(() => overview.value?.project.rootPath ?? '')
 
 const selectedTaskId = ref<string | null>(null)
+const editTarget = ref<TaskItem | null>(null)
+
+function openEdit(t: TaskItem) {
+  editTarget.value = t
+}
 
 const tab = ref('tasks')
 const tabs = [
@@ -283,6 +288,7 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
           v-for="t in tasks"
           :key="t.id + t.updatedAt"
           :task="{ ...t, workspacePath }"
+          @edit="openEdit(t)"
           @changed="refreshAll()"
         />
       </div>
@@ -653,6 +659,13 @@ function stageLabel(st: WorkflowView['stages'][number]): string {
       :workspace-path="workspacePath"
       @close="selectedTaskId = null"
       @changed="refreshAll()"
+    />
+    <TasksTaskEditModal
+      v-if="editTarget"
+      :task-id="editTarget.id"
+      :workspace-path="workspacePath"
+      @close="editTarget = null"
+      @saved="refreshAll()"
     />
   </div>
 </template>

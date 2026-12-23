@@ -13,6 +13,11 @@ interface TaskItem {
 
 const statusFilter = ref('all')
 const searchQuery = ref('')
+const editTarget = ref<TaskItem | null>(null)
+
+function openEdit(t: TaskItem) {
+  editTarget.value = t
+}
 
 const PAGE_SIZE = 50
 const page = ref(0)
@@ -107,6 +112,7 @@ const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE
         v-for="t in tasks"
         :key="t.id + t.updatedAt"
         :task="{ ...t, workspacePath: t.workspacePath }"
+        @edit="openEdit(t)"
         @changed="refreshList()"
       />
     </div>
@@ -138,5 +144,12 @@ const pageCount = computed(() => Math.max(1, Math.ceil(matched.value / PAGE_SIZE
         />
       </div>
     </div>
+    <TasksTaskEditModal
+      v-if="editTarget"
+      :task-id="editTarget.id"
+      :workspace-path="editTarget.workspacePath ?? ''"
+      @close="editTarget = null"
+      @saved="refreshList()"
+    />
   </div>
 </template>
