@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /**
- * 任务卡片（RFC-002 UI）：紧凑卡片 + 内联编辑 + 直接删除。
- * 所有操作在卡片上完成，不打开弹窗。
- * 卡片主体点击 → emit('open') 打开详情抽屉（可选）。
+ * 任务卡片（RFC-002 UI）：紧凑卡片 + 内联编辑 + 二次确认删除。
+ * 编辑弹出小弹窗（非全尺寸抽屉），删除需二次确认 toast。
  */
-
 interface TaskCardData {
   id: string
   title: string
+  description?: string
   status: string
   priority: string
   tags?: string[]
@@ -28,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const { confirm } = useConfirm()
 const isHovering = ref(false)
 const isEditing = ref(false)
 const isSaving = ref(false)
@@ -35,6 +35,7 @@ const isDeleting = ref(false)
 
 const editForm = reactive({
   title: '',
+  description: '',
   status: 'todo',
   priority: 'P1',
   tags: '',
@@ -80,6 +81,7 @@ const hasPendingApproval = computed(() =>
 
 function startEdit(): void {
   editForm.title = props.task.title
+  editForm.description = props.task.description ?? ''
   editForm.status = props.task.status
   editForm.priority = props.task.priority
   editForm.tags = (props.task.tags ?? []).join(', ')
@@ -87,16 +89,18 @@ function startEdit(): void {
   isEditing.value = true
 }
 
+const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
+
 async function saveEdit(): Promise<void> {
   if (!props.task.workspacePath || !editForm.title.trim()) return
   isSaving.value = true
   try {
-    const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
     await rawFetch(`/api/tasks/${props.task.id}`, {
       method: 'PATCH',
       query: { workspacePath: props.task.workspacePath },
       body: {
         title: editForm.title.trim(),
+        description: editForm.description,
         status: editForm.status,
         priority: editForm.priority,
         tags: editForm.tags.split(/[,，]/).map(x => x.trim()).filter(Boolean),
@@ -116,9 +120,13 @@ async function saveEdit(): Promise<void> {
 
 async function handleDelete(): Promise<void> {
   if (!props.task.workspacePath) return
+  const ok = await confirm({
+    title: `删除任务 ${props.task.id}？`,
+    description: '删除不可恢复；关联的工作流阶段会标记为悬空。'
+  })
+  if (!ok) return
   isDeleting.value = true
   try {
-    const rawFetch = $fetch as unknown as (url: string, opts: Record<string, unknown>) => Promise<unknown>
     await rawFetch(`/api/tasks/${props.task.id}`, {
       method: 'DELETE',
       query: { workspacePath: props.task.workspacePath }
@@ -152,21 +160,21 @@ async function handleDelete(): Promise<void> {
         color="neutral"
         variant="ghost"
         icon="i-lucide-pencil"
-        class="w-6 h-6 p-0"
+        class="w-7 h-7 p-0 flex items-center justify-center"
         @click.stop="startEdit"
       />
       <UButton
         size="xs"
-        color="neutral"
+        color="error"
         variant="ghost"
         icon="i-lucide-trash-2"
-        class="w-6 h-6 p-0 text-zinc-400 hover:text-red-500"
+        class="w-7 h-7 p-0 flex items-center justify-center"
         :loading="isDeleting"
         @click.stop="handleDelete"
       />
     </div>
 
-    <!-- 编辑模式 -->
+    <!-- 编辑模式（内联展开） -->
     <div
       v-if="isEditing"
       class="space-y-2.5"
@@ -195,6 +203,13 @@ async function handleDelete(): Promise<void> {
         size="sm"
         class="w-full"
         placeholder="标签（逗号分隔）"
+      />
+      <UTextarea
+        v-model="editForm.description"
+        :rows="4"
+        size="sm"
+        class="w-full"
+        placeholder="描述"
       />
       <div class="flex justify-end gap-1.5">
         <UButton
@@ -236,11 +251,9 @@ async function handleDelete(): Promise<void> {
           待批红
         </UBadge>
       </div>
-
       <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100 leading-snug line-clamp-2">
         {{ task.title }}
       </p>
-
       <div
         v-if="task.tags?.length"
         class="mt-1.5 flex flex-wrap gap-1"
@@ -251,7 +264,6 @@ async function handleDelete(): Promise<void> {
           class="text-[10px] px-1.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400"
         >#{{ tag }}</span>
       </div>
-
       <div class="mt-2.5 flex items-center justify-between text-[10px] text-zinc-400">
         <span class="font-mono">{{ task.id }}</span>
         <span
