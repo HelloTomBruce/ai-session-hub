@@ -104,6 +104,12 @@ function checkpointLabel(field: string): string {
   return map[field] ?? field
 }
 
+const isEmptyOverview = computed(() => {
+  const t = task.value
+  if (!t) return false
+  return !t.claim && !t.description && !t.dependsOn?.length && !t.runTarget && !t.traceRefs?.length
+})
+
 // 详情分 Tab：概览 / 结论 / 决策 / 审批 / 过程记录（各段内容可能很长）
 const activeTab = ref('overview')
 const tabItems = computed(() => [
@@ -139,9 +145,12 @@ function trimSnapshot(v: string): string {
         加载中…
       </div>
 
-      <div v-else-if="task">
+      <div
+        v-else-if="task"
+        class="space-y-4"
+      >
         <!-- 任务头（恒显） -->
-        <div class="mb-4">
+        <div>
           <div class="flex items-center gap-2 flex-wrap">
             <span class="font-mono text-xs text-zinc-400">{{ task.id }}</span>
             <span
@@ -155,16 +164,17 @@ function trimSnapshot(v: string): string {
               class="text-[11px] text-zinc-400"
             >#{{ tag }}</span>
           </div>
-          <h2 class="mt-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">
+          <h2 class="mt-1.5 text-base font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
             {{ task.title }}
           </h2>
-          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
-            <span>创建于 {{ fmt(task.createdAt) }}</span>
-            <span>更新于 {{ fmt(task.updatedAt) }}</span>
+          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-400">
+            <span>创建 {{ fmt(task.createdAt) }}</span>
+            <span>更新 {{ fmt(task.updatedAt) }}</span>
             <span v-if="task.assignee">负责人 {{ task.assignee }}</span>
           </div>
         </div>
 
+        <!-- 分段控件（白底紧凑，同项目详情页） -->
         <div class="flex items-center w-fit bg-white dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80">
           <button
             v-for="item in tabItems"
@@ -186,59 +196,64 @@ function trimSnapshot(v: string): string {
         <!-- 概览 -->
         <div
           v-if="activeTab === 'overview'"
-          class="space-y-5"
+          class="space-y-3"
         >
           <div
             v-if="task.claim"
-            class="rounded-lg bg-blue-50 dark:bg-blue-950/40 px-3 py-2 text-xs text-blue-700 dark:text-blue-300"
+            class="rounded-xl border border-blue-200/80 dark:border-blue-900/80 bg-blue-50/60 dark:bg-blue-950/40 px-3 py-2 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-1.5"
           >
             <UIcon
               name="i-lucide-lock"
-              class="w-3 h-3 inline mr-1"
+              class="w-3 h-3 shrink-0"
             />
-            {{ task.claim.owner }} 认领中 · 租约至 {{ fmt(task.claim.leaseUntil) }}
+            <span>{{ task.claim.owner }} 认领中 · 租约至 {{ fmt(task.claim.leaseUntil) }}</span>
           </div>
 
           <div v-if="task.description">
-            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <h3 class="detail-label">
               描述
             </h3>
-            <p class="text-sm text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
-              {{ task.description }}
-            </p>
+            <div class="rounded-xl bg-zinc-50 dark:bg-zinc-800/50 px-3 py-2.5">
+              <p class="text-sm text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                {{ task.description }}
+              </p>
+            </div>
           </div>
 
           <div v-if="task.dependsOn?.length">
-            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <h3 class="detail-label">
               前置依赖
             </h3>
             <div class="flex flex-wrap gap-1.5">
               <span
                 v-for="dep in task.dependsOn"
                 :key="dep"
-                class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
+                class="font-mono text-[11px] px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
               >{{ dep }}</span>
             </div>
           </div>
 
           <div v-if="task.runTarget">
-            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <h3 class="detail-label">
               续跑目的地
             </h3>
             <p class="text-xs text-zinc-500 dark:text-zinc-400">
-              {{ task.runTarget.kind }}<span v-if="task.runTarget.sessionId"> · {{ task.runTarget.sessionId }}</span>
+              {{ task.runTarget.kind }}<span
+                v-if="task.runTarget.sessionId"
+                class="font-mono"
+              > · {{ task.runTarget.sessionId }}</span>
             </p>
           </div>
 
           <div v-if="task.traceRefs?.length">
-            <h3 class="text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+            <h3 class="detail-label">
               跨工作区引用
             </h3>
-            <div class="space-y-1">
+            <div class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 divide-y divide-zinc-100 dark:divide-zinc-800">
               <div
                 v-for="(r, idx) in task.traceRefs"
                 :key="idx"
-                class="text-[11px] text-zinc-500 dark:text-zinc-400"
+                class="px-3 py-2 text-[11px] text-zinc-500 dark:text-zinc-400"
               >
                 <span class="font-mono">{{ r.taskId }}</span>
                 <span class="font-mono text-zinc-400"> @ {{ r.workspacePath }}</span>
@@ -248,8 +263,8 @@ function trimSnapshot(v: string): string {
           </div>
 
           <div
-            v-if="!task.claim && !task.description && !task.dependsOn?.length && !task.runTarget && !task.traceRefs?.length"
-            class="text-center text-xs text-zinc-400 py-8"
+            v-if="isEmptyOverview"
+            class="text-center text-xs text-zinc-400 py-10"
           >
             没有额外信息
           </div>
@@ -263,7 +278,7 @@ function trimSnapshot(v: string): string {
           <div
             v-for="c in task.conclusions"
             :key="c.id"
-            class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
+            class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-3 shadow-xs"
           >
             <div class="flex items-center gap-2">
               <UBadge
@@ -275,12 +290,12 @@ function trimSnapshot(v: string): string {
               </UBadge>
               <span class="text-[11px] text-zinc-400">{{ fmt(c.completedAt) }}</span>
             </div>
-            <p class="mt-1.5 text-sm text-zinc-700 dark:text-zinc-200">
+            <p class="mt-1.5 text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed">
               {{ c.summary }}
             </p>
             <div
               v-if="c.deliverables?.length"
-              class="mt-1.5 text-[11px] text-zinc-500 dark:text-zinc-400"
+              class="mt-2 text-[11px] text-zinc-500 dark:text-zinc-400"
             >
               交付：<span
                 v-for="d in c.deliverables"
@@ -290,7 +305,7 @@ function trimSnapshot(v: string): string {
             </div>
             <ul
               v-if="c.insights?.length"
-              class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 list-disc list-inside"
+              class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 list-disc list-inside space-y-0.5"
             >
               <li
                 v-for="i in c.insights"
@@ -302,7 +317,7 @@ function trimSnapshot(v: string): string {
           </div>
           <p
             v-if="!task.conclusions?.length"
-            class="text-center text-xs text-zinc-400 py-8"
+            class="detail-empty"
           >
             暂无执行结论
           </p>
@@ -316,8 +331,10 @@ function trimSnapshot(v: string): string {
           <div
             v-for="d in task.decisionLog"
             :key="d.id"
-            class="rounded-lg border p-3"
-            :class="d.supersededBy ? 'border-zinc-100 dark:border-zinc-800 opacity-50' : 'border-zinc-200 dark:border-zinc-800'"
+            class="rounded-xl border p-3"
+            :class="d.supersededBy
+              ? 'border-zinc-100 dark:border-zinc-800 opacity-50'
+              : 'border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs'"
           >
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-mono text-[11px] text-zinc-400">{{ d.id }}</span>
@@ -331,7 +348,7 @@ function trimSnapshot(v: string): string {
                 已被 {{ d.supersededBy }} 取代
               </UBadge>
             </div>
-            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap">
+            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 whitespace-pre-wrap leading-relaxed">
               {{ d.rationale }}
             </p>
             <p class="mt-1 text-[11px] text-zinc-400">
@@ -341,7 +358,7 @@ function trimSnapshot(v: string): string {
           </div>
           <p
             v-if="!task.decisionLog?.length"
-            class="text-center text-xs text-zinc-400 py-8"
+            class="detail-empty"
           >
             暂无决策记录
           </p>
@@ -355,7 +372,7 @@ function trimSnapshot(v: string): string {
           <div
             v-for="a in task.approvals"
             :key="a.id"
-            class="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3"
+            class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-3 shadow-xs"
           >
             <div class="flex items-center gap-2">
               <UBadge
@@ -380,29 +397,42 @@ function trimSnapshot(v: string): string {
           </div>
           <p
             v-if="!task.approvals?.length"
-            class="text-center text-xs text-zinc-400 py-8"
+            class="detail-empty"
           >
             暂无审批记录
           </p>
         </div>
 
-        <!-- 过程记录 -->
+        <!-- 过程记录（竖线时间线） -->
         <div
           v-else-if="activeTab === 'history'"
-          class="space-y-1.5"
+          class="space-y-0"
         >
           <div
             v-for="(h, idx) in task.history"
             :key="idx"
-            class="flex items-start gap-2 text-[11px]"
+            class="relative pl-4 pb-3"
+            :class="idx < (task.history?.length ?? 0) - 1 ? 'border-l border-zinc-200/80 dark:border-zinc-800 ml-1' : ''"
           >
-            <span class="text-zinc-400 whitespace-nowrap w-32 shrink-0">{{ fmt(h.at) }}</span>
-            <span class="font-medium text-zinc-600 dark:text-zinc-300 whitespace-nowrap w-20 shrink-0">{{ checkpointLabel(h.field) }}</span>
-            <span class="text-zinc-400 truncate">{{ trimSnapshot(h.from) }} → {{ trimSnapshot(h.to) }}</span>
+            <span
+              class="absolute -left-[3px] top-1 w-1.5 h-1.5 rounded-full bg-zinc-300 dark:bg-zinc-600"
+              :class="idx === 0 ? '!bg-zinc-900 dark:!bg-zinc-100' : ''"
+            />
+            <div class="flex items-center gap-2">
+              <span class="font-medium text-xs text-zinc-700 dark:text-zinc-200">{{ checkpointLabel(h.field) }}</span>
+              <span class="text-[11px] text-zinc-400">{{ fmt(h.at) }}</span>
+              <span
+                v-if="h.actor"
+                class="text-[11px] text-zinc-400"
+              >· {{ h.actor }}</span>
+            </div>
+            <p class="mt-0.5 text-[11px] text-zinc-400 truncate">
+              {{ trimSnapshot(h.from) }} → {{ trimSnapshot(h.to) }}
+            </p>
           </div>
           <p
             v-if="!task.history?.length"
-            class="text-center text-xs text-zinc-400 py-8"
+            class="detail-empty"
           >
             暂无过程记录
           </p>
@@ -411,3 +441,21 @@ function trimSnapshot(v: string): string {
     </template>
   </UModal>
 </template>
+
+<style scoped>
+.detail-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(113 113 122);
+  margin-bottom: 0.375rem;
+}
+.dark .detail-label {
+  color: rgb(161 161 170);
+}
+.detail-empty {
+  text-align: center;
+  font-size: 12px;
+  color: rgb(161 161 170);
+  padding: 2.5rem 0;
+}
+</style>

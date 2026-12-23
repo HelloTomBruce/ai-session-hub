@@ -172,12 +172,23 @@ const tabs = [
       </div>
     </div>
 
-    <UTabs
-      v-model="tab"
-      :items="tabs"
-      variant="pill"
-      class="mb-4"
-    />
+    <div class="flex items-center w-fit bg-white dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200/80 dark:border-zinc-700/80 mb-4">
+      <button
+        v-for="item in tabs"
+        :key="item.value"
+        class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
+        :class="tab === item.value
+          ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+          : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'"
+        @click="tab = item.value"
+      >
+        <UIcon
+          :name="item.icon"
+          class="w-3 h-3"
+        />
+        {{ item.label }}
+      </button>
+    </div>
 
     <!-- 任务 -->
     <div v-if="tab === 'tasks'">
@@ -257,7 +268,7 @@ const tabs = [
         <div
           v-for="pa in overview?.pendingApprovals ?? []"
           :key="pa.taskId + pa.approvals[0]?.id"
-          class="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/30 p-4"
+          class="rounded-xl border border-amber-200/80 dark:border-amber-900/80 bg-amber-50/50 dark:bg-amber-950/30 p-4 shadow-xs"
         >
           <div class="flex items-center gap-2 mb-2">
             <UIcon
@@ -310,7 +321,7 @@ const tabs = [
           <div
             v-for="d in overview?.recentDecisions ?? []"
             :key="d.id"
-            class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3"
+            class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-3 shadow-xs"
             :class="d.supersededBy ? 'opacity-50' : ''"
           >
             <div class="flex items-center gap-2">
@@ -348,7 +359,7 @@ const tabs = [
           <div
             v-for="c in overview?.recentConclusions ?? []"
             :key="c.id"
-            class="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3"
+            class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-3 shadow-xs"
           >
             <div class="flex items-center gap-2">
               <UBadge
@@ -390,7 +401,7 @@ const tabs = [
           v-for="s in overview?.sessions.recent ?? []"
           :key="s.sessionId"
           :to="`/sessions/${s.sessionId}?cli=${s.platform}`"
-          class="block rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+          class="block rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 px-4 py-3 shadow-xs hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-sm transition-all"
         >
           <div class="flex items-center justify-between gap-3">
             <div class="min-w-0">
