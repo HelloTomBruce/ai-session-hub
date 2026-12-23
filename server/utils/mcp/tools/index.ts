@@ -12,6 +12,7 @@ import { GetMemoryTool } from './get-memory'
 import { SearchMemoryGraphTool } from './search-memory-graph'
 import { RateMemoryTool } from './rate-memory'
 import { SaveMemoryTool } from './save-memory'
+import { WorkflowTool } from './workflow'
 import { WorkspaceTaskTool } from './workspace-task'
 
 export const mcpTools = [
@@ -29,5 +30,6 @@ export const mcpTools = [
   SearchMemoryGraphTool,
   RateMemoryTool,
   SaveMemoryTool,
-  WorkspaceTaskTool
+  WorkspaceTaskTool,
+  WorkflowTool
 ]

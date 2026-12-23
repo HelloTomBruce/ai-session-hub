@@ -59,6 +59,7 @@ test('MCP 握手：工具清单完整且召回类工具声明围栏', async () =
       'search_knowledge_vault',
       'search_memory_graph',
       'search_sessions_fts',
+      'workflow',
       'workspace_task'
     ],
     '召回/检索类工具应全部声明 wrapsUntrusted'

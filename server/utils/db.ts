@@ -131,6 +131,7 @@ function migrate(db: Database.Database): void {
   if (currentVersion < 15) migrateV15(db)
   if (currentVersion < 16) migrateV16(db)
   if (currentVersion < 17) migrateV17(db)
+  if (currentVersion < 18) migrateV18(db)
 
   db.exec(CREATE_SCHEMA_SQL)
   setMeta(db, 'schema_version', String(SCHEMA_VERSION))
@@ -192,6 +193,13 @@ function migrateV15(db: Database.Database): void {
  * v17：projects 表加 source 列（auto=会话识别 / manual=显式创建）。
  * 老库 ALTER TABLE ADD COLUMN 幂等（先查 pragma table_info）。
  */
+/**
+ * v18：工作流表（RFC-003 W1）。CREATE_SCHEMA_SQL 统一建表，此处仅推进版本戳。
+ */
+function migrateV18(_db: Database.Database): void {
+  logger.info('[DB] v18: workflows table ensured via CREATE_SCHEMA_SQL')
+}
+
 function migrateV17(db: Database.Database): void {
   const cols = (db.prepare(`PRAGMA table_info(projects)`).all() as Array<{ name: string }>).map(c => c.name)
   if (!cols.includes('source')) {
