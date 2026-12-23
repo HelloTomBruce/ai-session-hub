@@ -134,8 +134,11 @@ function trimSnapshot(v: string): string {
 <template>
   <UModal
     v-model:open="open"
-    title="任务详情"
-    :ui="{ content: 'w-full max-w-xl' }"
+    :title="task?.title ?? '任务详情'"
+    :ui="{
+      content: 'w-full max-w-xl h-[34rem] max-h-[85vh]',
+      body: 'overflow-y-auto'
+    }"
   >
     <template #body>
       <div
@@ -147,31 +150,26 @@ function trimSnapshot(v: string): string {
 
       <div
         v-else-if="task"
-        class="space-y-4"
+        class="space-y-3"
       >
-        <!-- 任务头（恒显） -->
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-mono text-xs text-zinc-400">{{ task.id }}</span>
-            <span
-              class="px-1.5 py-0.5 rounded text-[11px] font-medium"
-              :class="STATUS_META[task.status]?.class"
-            >{{ STATUS_META[task.status]?.label ?? task.status }}</span>
-            <span class="text-[11px] font-semibold text-zinc-500">{{ task.priority }}</span>
-            <span
-              v-for="tag in task.tags"
-              :key="tag"
-              class="text-[11px] text-zinc-400"
-            >#{{ tag }}</span>
-          </div>
-          <h2 class="mt-1.5 text-base font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
-            {{ task.title }}
-          </h2>
-          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-400">
-            <span>创建 {{ fmt(task.createdAt) }}</span>
-            <span>更新 {{ fmt(task.updatedAt) }}</span>
-            <span v-if="task.assignee">负责人 {{ task.assignee }}</span>
-          </div>
+        <!-- 信息行（单行，标题已提升为弹窗标题） -->
+        <div class="flex items-center gap-2 text-[11px] overflow-x-auto whitespace-nowrap pb-0.5">
+          <span class="font-mono text-zinc-400">{{ task.id }}</span>
+          <span
+            class="px-1.5 py-0.5 rounded font-medium shrink-0"
+            :class="STATUS_META[task.status]?.class"
+          >{{ STATUS_META[task.status]?.label ?? task.status }}</span>
+          <span class="font-semibold text-zinc-500 shrink-0">{{ task.priority }}</span>
+          <span
+            v-for="tag in task.tags"
+            :key="tag"
+            class="text-zinc-400 shrink-0"
+          >#{{ tag }}</span>
+          <span class="text-zinc-400 shrink-0">创建 {{ fmt(task.createdAt) }}</span>
+          <span
+            v-if="task.assignee"
+            class="text-zinc-400 shrink-0"
+          >{{ task.assignee }}</span>
         </div>
 
         <!-- 分段控件（白底紧凑，同项目详情页） -->
