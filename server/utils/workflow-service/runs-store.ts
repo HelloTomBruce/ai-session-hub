@@ -97,8 +97,8 @@ function getRunRow(runId: string): Record<string, unknown> | undefined {
   return db().prepare(`SELECT * FROM workflow_runs WHERE id = ?`).get(runId) as Record<string, unknown> | undefined
 }
 
-/** 创建 Run + 全部 stageRuns（pending） */
-export function createRun(input: { workflowId: string, status?: RunStatus }): Run {
+/** 创建 Run + 全部 stageRuns（pending；preferredExecutor 作为各阶段偏好派发器） */
+export function createRun(input: { workflowId: string, status?: RunStatus, preferredExecutor?: string }): Run {
   const workflow = getWorkflowById(input.workflowId)
   if (!workflow) throw new Error(`Workflow ${input.workflowId} not found`)
   if (!getProjectById(workflow.projectId)) throw new Error('workflow project missing')
@@ -115,11 +115,11 @@ export function createRun(input: { workflowId: string, status?: RunStatus }): Ru
       )
       .run(runId, input.workflowId, status, status === 'running' ? now : null, now)
     const insert = conn.prepare(
-      `INSERT INTO workflow_stage_runs (id, run_id, stage_id, task_id, status, permission, created_at)
-       VALUES (?, ?, ?, ?, 'pending', 'workspace-write', ?)`
+      `INSERT INTO workflow_stage_runs (id, run_id, stage_id, task_id, status, executor, permission, created_at)
+       VALUES (?, ?, ?, ?, 'pending', ?, 'workspace-write', ?)`
     )
     for (const stage of workflow.stages) {
-      insert.run(`srun-${hash(`${runId}:${stage.id}`)}`, runId, stage.id, stage.taskId!, now)
+      insert.run(`srun-${hash(`${runId}:${stage.id}`)}`, runId, stage.id, stage.taskId!, input.preferredExecutor ?? null, now)
     }
   })
   txn()

@@ -119,8 +119,77 @@ const tabs = [
   { label: '任务', value: 'tasks', icon: 'i-lucide-kanban' },
   { label: '批红审批', value: 'approvals', icon: 'i-lucide-stamp' },
   { label: '决策与结论', value: 'decisions', icon: 'i-lucide-gavel' },
-  { label: '相关会话', value: 'sessions', icon: 'i-lucide-messages-square' }
+  { label: '相关会话', value: 'sessions', icon: 'i-lucide-messages-square' },
+  { label: '工作流', value: 'workflows', icon: 'i-lucide-workflow' }
 ]
+
+// 工作流（W1 只读视图 + W3 Run 控制）
+interface RunView {
+  id: string
+  workflowId: string
+  status: string
+  startedAt?: string
+  finishedAt?: string
+  stages?: Array<{ stageId: string, taskId: string, status: string, executor?: string, sessionId?: string, lastError?: string }>
+}
+const { data: runRes, refresh: refreshRuns } = await useFetch<{ success: boolean, runs: RunView[] }>('/api/runs', {
+  query: computed(() => ({ workflowId: workflows.value.map(w => w.id).join(',') || 'none' }))
+})
+const runs = computed(() => (runRes.value?.runs ?? []).filter(r => workflows.value.some(w => w.id === r.workflowId)))
+
+async function runAction(action: 'confirm' | 'pause' | 'resume' | 'cancel', runId: string) {
+  try {
+    await $fetch(`/api/runs/${runId}/${action}`, { method: 'POST' })
+    toast.add({ title: `Run ${runId} → ${action}`, color: 'success' })
+    refreshRuns()
+    refreshOverview()
+  } catch (err) {
+    toast.add({ title: `${action} 失败`, description: err instanceof Error ? err.message : String(err), color: 'error' })
+  }
+}
+
+function runStatusLabel(status: string): string {
+  return { 'pending-confirm': '待确认', 'running': '运行中', 'paused': '已暂停', 'blocked': '阻塞', 'done': '已完成', 'failed': '失败', 'cancelled': '已取消' }[status] ?? status
+}
+
+// 工作流（W1 只读视图）
+interface WorkflowView {
+  id: string
+  name: string
+  status: string
+  stages: Array<{
+    id: string
+    taskId?: string
+    title: string
+    taskStatus?: string
+    ready: boolean
+    blockedByApproval: boolean
+    gate?: string
+    dangling: boolean
+  }>
+}
+const { data: wfRes } = await useFetch<{ success: boolean, workflows: WorkflowView[] }>('/api/workflows', {
+  query: computed(() => ({ projectId }))
+})
+const workflows = computed(() => wfRes.value?.workflows ?? [])
+
+const STAGE_DOT: Record<string, string> = {
+  done: 'bg-emerald-500',
+  in_progress: 'bg-blue-500',
+  blocked: 'bg-red-500',
+  review: 'bg-amber-500'
+}
+function stageDot(st: WorkflowView['stages'][number]): string {
+  if (st.dangling) return 'bg-zinc-300 dark:bg-zinc-600'
+  if (st.blockedByApproval) return 'bg-amber-500 animate-pulse'
+  return STAGE_DOT[st.taskStatus ?? ''] ?? (st.ready ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-600')
+}
+function stageLabel(st: WorkflowView['stages'][number]): string {
+  if (st.dangling) return '任务已删除'
+  if (st.blockedByApproval) return '等待批红'
+  if (st.ready) return '就绪 · 可认领'
+  return st.taskStatus ? (STATUS_META[st.taskStatus]?.label ?? st.taskStatus) : '未创建'
+}
 </script>
 
 <template>
@@ -464,6 +533,160 @@ const tabs = [
         >
           还没有该目录下的会话记录
         </p>
+      </div>
+    </div>
+
+    <!-- 工作流（W1 只读） -->
+    <div v-else-if="tab === 'workflows'">
+      <div
+        v-for="wf in workflows"
+        :key="wf.id"
+        class="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-4 mb-4 shadow-xs"
+      >
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-workflow"
+              class="w-4 h-4 text-zinc-400"
+            />
+            <h3 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {{ wf.name }}
+            </h3>
+            <UBadge
+              :color="wf.status === 'done' ? 'success' : 'neutral'"
+              variant="subtle"
+              size="xs"
+            >
+              {{ wf.status === 'done' ? '已完成' : '进行中' }}
+            </UBadge>
+          </div>
+        </div>
+        <div class="space-y-0">
+          <div
+            v-for="(st, idx) in wf.stages"
+            :key="st.id"
+            class="flex items-start gap-3 relative"
+          >
+            <div class="flex flex-col items-center pt-1">
+              <span
+                class="w-2.5 h-2.5 rounded-full shrink-0"
+                :class="stageDot(st)"
+              />
+              <span
+                v-if="idx < wf.stages.length - 1"
+                class="w-px flex-1 bg-zinc-200 dark:bg-zinc-800 min-h-[24px]"
+              />
+            </div>
+            <div class="pb-3 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-mono text-[11px] text-zinc-400">{{ st.taskId || st.id }}</span>
+                <span class="text-sm text-zinc-900 dark:text-zinc-100">{{ st.title }}</span>
+                <UBadge
+                  v-if="st.gate === 'approval'"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                >
+                  闸门
+                </UBadge>
+              </div>
+              <p
+                class="text-[11px] mt-0.5"
+                :class="st.ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'"
+              >
+                {{ stageLabel(st) }}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p
+        v-if="(workflows?.length ?? 0) === 0"
+        class="text-center text-sm text-zinc-400 py-10"
+      >
+        还没有工作流——让 agent 用 workflow 工具的 create action 建立多阶段接力
+      </p>
+
+      <!-- Run 列表（W3：确认/暂停/恢复/取消） -->
+      <div
+        v-for="r in runs"
+        :key="r.id"
+        class="mt-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 p-4 shadow-xs"
+      >
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-play"
+              class="w-4 h-4 text-zinc-400"
+            />
+            <span class="font-mono text-xs text-zinc-400">{{ r.id }}</span>
+            <UBadge
+              :color="r.status === 'running' ? 'info' : r.status === 'done' ? 'success' : r.status === 'failed' ? 'error' : 'neutral'"
+              variant="subtle"
+              size="xs"
+            >
+              {{ runStatusLabel(r.status) }}
+            </UBadge>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <UButton
+              v-if="r.status === 'pending-confirm'"
+              size="xs"
+              icon="i-lucide-check"
+              @click="runAction('confirm', r.id)"
+            >
+              确认启动
+            </UButton>
+            <UButton
+              v-if="r.status === 'running'"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-pause"
+              @click="runAction('pause', r.id)"
+            >
+              暂停
+            </UButton>
+            <UButton
+              v-if="r.status === 'paused'"
+              size="xs"
+              icon="i-lucide-play"
+              @click="runAction('resume', r.id)"
+            >
+              恢复
+            </UButton>
+            <UButton
+              v-if="!['done', 'cancelled'].includes(r.status)"
+              size="xs"
+              color="error"
+              variant="outline"
+              icon="i-lucide-x"
+              @click="runAction('cancel', r.id)"
+            >
+              取消
+            </UButton>
+          </div>
+        </div>
+        <div
+          v-for="st in r.stages ?? []"
+          :key="st.stageId"
+          class="mt-2 flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400"
+        >
+          <span class="font-mono">{{ st.stageId }}</span>
+          <span>{{ st.status }}</span>
+          <span
+            v-if="st.executor"
+            class="font-mono"
+          >via {{ st.executor }}</span>
+          <span
+            v-if="st.sessionId"
+            class="font-mono"
+          >session {{ st.sessionId.slice(0, 12) }}…</span>
+          <span
+            v-if="st.lastError"
+            class="text-red-500 dark:text-red-400 truncate"
+          >{{ st.lastError }}</span>
+        </div>
       </div>
     </div>
 

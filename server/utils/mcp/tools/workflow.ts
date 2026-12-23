@@ -58,12 +58,13 @@ Actions:
 - run: start a run of a workflow (channel B — headless executor spawns agent CLI per stage). Returns runId with status "pending-confirm" — a human must confirm on the session-hub board before processes are spawned (agents can never self-start). ALWAYS confirm with the user before calling run.
 - runs: list runs of a workflow (stage statuses, executors, session bindings).
 - executors: probe available agent CLIs (pi/dsh/claude/codex) with versions.
+- pause/resume/cancel: lifecycle control of a run (runId required). cancel kills running executor processes and cancels pending stages; completed stages are kept.
 
 Workflow rules: stages flow automatically when dependencies complete (no polling needed — pull channel); gate approvals must be resolved by the human on the session-hub board (agents can never self-approve); after resolve the downstream task auto-resumes and becomes ready.`,
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['create', 'status', 'list', 'run', 'runs', 'executors'], description: 'Action to perform' },
+      action: { type: 'string', enum: ['create', 'status', 'list', 'run', 'runs', 'executors', 'pause', 'resume', 'cancel'], description: 'Action to perform' },
       workspacePath: { type: 'string', description: 'Project root absolute path (required for create)' },
       projectId: { type: 'string', description: 'Project id — alternative filter for list' },
       workflowId: { type: 'string', description: 'Workflow id, required for status/run/runs' },
@@ -169,9 +170,9 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
 
   if (action === 'run') {
     const workflowId = requireString(args, 'workflowId')
-    const run = createRun({ workflowId })
     // W2：无 preferredTool 或全部探测不可用时保持 pending-confirm 等人确认/转通道 A
     const executorId = typeof args.executor === 'string' && args.executor ? args.executor : undefined
+    const run = createRun({ workflowId, preferredExecutor: executorId })
     if (executorId) {
       const probes = await probeAllExecutors()
       const probe = probes.find(p => p.id === executorId)
@@ -235,6 +236,18 @@ async function dispatch(action: string, args: Record<string, unknown>): Promise<
       message: `Workflow "${workflow.name}" created with ${workflow.stages.length} stage task(s)`
         + (gated > 0 ? ` and ${gated} approval gate(s)` : '')
         + `. Agents pick stages via get_ready_tasks as dependencies complete. Use status for progress.`
+    }
+  }
+
+  if (action === 'pause' || action === 'resume' || action === 'cancel') {
+    const runId = requireString(args, 'runId')
+    const { pauseRun, resumeRun, cancelRun } = await import('../../workflow-service/scheduler')
+    const fn = action === 'pause' ? pauseRun : action === 'resume' ? resumeRun : cancelRun
+    const run = fn(runId)
+    if (!run) throw new Error(`Run ${runId} 不存在或状态不允许 ${action}`)
+    return {
+      ok: true, action, runId: run.id, status: run.status,
+      message: `Run ${run.id} → ${run.status}`
     }
   }
 

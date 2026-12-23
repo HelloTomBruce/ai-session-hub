@@ -17,6 +17,7 @@ import { correlateStageRun } from './correlate'
 import { updateStageRun, stageRunContext, updateRunStatus, getRun } from './runs-store'
 import type { StageRun } from './runs-store'
 import { buildContextPack } from './context-pack'
+import { fireStageCompleted } from './engine-hooks'
 
 export const ENGINE_CLAIM_OWNER = 'workflow-engine'
 
@@ -117,6 +118,7 @@ export async function dispatchStage(stageRun: StageRun, opts?: {
       finishedAt: new Date().toISOString(),
       ...(receipt.sessionHint ? { sessionId: receipt.sessionHint.sessionId } : {})
     })
+    fireStageCompleted()
 
     // 5. correlate（agent 自报优先；headless 用 L2' 规则）
     const sessionId = receipt.sessionHint?.sessionId
