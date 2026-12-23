@@ -127,7 +127,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at);
 
 1. **append-only 日志保留为 JSON 列**：决策/检查点/审批/结论的单任务量级小（典型 <100 条），拆表带来的 JOIN 复杂度不值；JSON 列保持与插件 types.ts 同构，移植成本低、`detail: "full"` 直接原样返回。
 2. **`workspace_path` 保留不删**：它是与插件版语义的兼容锚（任务编号 TASK-xxx 按 workspace 域分配，避免迁移后 ID 冲突），也是「cwd → 项目」动态关联的桥。
-3. **`meta` JSON 扩展列是 RFC-003 前瞻**：工作流引擎的 Stage 引用任务后，`run_id` / `stage_id` / 偏好执行器等反向引用写进 `meta`，不再动 tasks 表结构（详见 §12）。
+3. **`meta` JSON 扩展列是 RFC-003 前瞻**：预留给工作流引擎的反向引用挂点（run_id/stage_id）。**注（2026-12-23）**：通道 B（执行器）已裁撤，该列当前无写入方，保留为扩展点；若执行器独立立项时复活使用（详见 RFC-003 范围收敛记录）。
 4. **会话不落外键**：`sessions_cache.cwd` 与 `projects.root_path` 做**前缀匹配**动态关联（查询时 JOIN/过滤），会话始终是各插件同步来的只读副本。
 5. **幂等迁移**：`cache-schema.ts` 的 `SCHEMA_VERSION` 递增，`db.ts` `migrate()` 补「上一版 → 当前版」建表分支，老库平滑升级。
 

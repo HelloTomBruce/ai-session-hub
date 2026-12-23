@@ -25,7 +25,13 @@
 | `server/utils/task-service/` | 工作区任务与项目服务（RFC-002）：SQLite `projects`/`tasks` 表 CRUD、认领租约（惰性过期）、决策 supersede 链、审批票拟→批红、事件总线、项目进展聚合（overview）。唯一写路径，REST 与 MCP 共用 |
 | `server/api/tasks/` `server/api/projects/` | 任务与项目 REST：列表/创建/状态流转/认领/结单/决策/审批/批红（仅 REST，MCP 不可达）/历史/痕迹/报告 |
 | `server/utils/mcp/tools/workspace-task.ts` | `workspace_task` MCP 工具：向所有接入的 agent 工具暴露跨工具任务看板；批红 resolve 不暴露（审批不能自批） |
-| `app/pages/projects/` `app/pages/tasks/` | 前端项目进展页（任务看板/批红面板/决策链/会话时间线）与全局任务板 |
+| `server/utils/workflow-service/` | 工作流打包（RFC-003 W1）：workflows 表（stages JSON 自包含）、拓扑建任务/依赖翻译、gates.ts 闸门批红联动（stage done → 对下游自动票拟，防抖复用 pending 去重）。通道 B（执行器）已裁撤 |
+| `server/utils/mcp/tools/workflow.ts` | `workflow` MCP 工具（create/status/list）：把多阶段任务打包为工作流，delete 不对 agent 暴露 |
+| `server/api/workflows/` | 工作流 REST：创建（建任务+闸门登记）/列表/单工作流 DAG 状态视图/删除 |
+| `server/plugins/` | Nitro 插件：`workflow-gates.ts`（闸门事件监听器常驻注册） |
+| `app/pages/projects/` `app/pages/tasks/` | 前端项目进展页（任务卡片网格/批红面板/决策链/会话时间线/工作流 Tab）与全局任务板 |
+| `app/components/tasks/` | 任务 UI 组件：TaskCard（卡片+悬停编辑/删除）、TaskEditModal（独立编辑弹窗）、TaskDetailDrawer（详情抽屉） |
+| `app/composables/useTaskApi.ts` | 任务 API 统一封装（patchTask/deleteTask/getTask），消除组件层类型绕过 |
 | `scripts/migrate-dsh-tasks-to-sqlite.ts` | dsh-workspace-tasks 插件 JSON 存量一次性导入（幂等，保留原 ID） |
 | `server/middleware/` | Nitro 中间件（启动期初始化插件等） |
 | `packages/core/` | 统一数据类型与 `SessionPlugin` 接口契约，被所有插件与服务端依赖 |
@@ -56,6 +62,7 @@
 - **FTS5 检索**：`fts_messages` 由 `cache-service` 同步维护，检索实现是 `server/utils/cache-search.ts`，查询构造与中英分词在 `server/utils/fts-query.ts`；不要绕过它们手拼 FTS SQL
 - **记忆存储（RFC-001，TASK-014）**：记忆图谱写在本机 SQLite 的 `memories` / `memory_edges` 表中，经 `server/utils/db.ts` 唯一连接入口访问；`memory-service.ts` 的 `saveMemory` 负责事务性写入（节点 upsert + SUPERSEDES 边重建），实体关联存 JSON 列；`withMemoryWriteLock(key, fn)` 保留用于写路径串行化
 - 历史 `memory.grafeo` 仅作只读归档，由 `scripts/migrate-grafeo-to-sqlite.ts` 读取迁移（需 devDependency `@grafeo-db/js`）
+- **工作流（RFC-003 W1）**：`workflows` 表经 `workflow-service/store.ts` 访问；闸门联动经 `gates.ts` 监听 `task-service/events.ts` 的 done/updated 事件驱动（pending 去重防抖）；**通道 B（headless 执行器 headless spawn/Run 派发/调度器）已裁撤**（2026-12-23 范围决策，实现存档于 git 748315a，v19 迁移已 DROP 过渡表），工作流保留纯任务规划语义
 - **任务服务（RFC-002）**：`tasks`/`projects` 表经 `task-service/store.ts` 唯一写路径访问；批红 resolve 只存在于 REST（`/api/tasks/:id/approval/:aid/resolve`），MCP 工具层结构性不可达；写路径全事务化并发射 `task-service/events.ts` 事件（`approval-resolved` 是未来工作流闸门的放行通道）；与 dsh-workspace-tasks 插件的 JSON 存储数据分叉，session-hub 为新事实源
 - 同一数据目录不能同时跑 `pnpm dev` 与 `.output` 生产服务（SQLite 多进程写入可能冲突）
 - **删除必须级联**：物理适配器 → `sessions_cache` / `messages_cache` / `fts_messages` / 诊断与收割记录，不留孤儿数据

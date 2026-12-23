@@ -1,6 +1,7 @@
 # RFC 003：跨工具工作流引擎（Cross-Tool Workflow Engine）
 
-- 状态：**Proposed（2026-12-22 提出，待评审；依赖 RFC-002 的项目/任务地基）**
+- 状态：**Partially Implemented（W1 已实施 2026-12-23；通道 B 已裁撤）**
+- **范围收敛记录（2026-12-23，用户拍板）**：通道 B（执行器 headless spawn / Run 派发 / 调度器）整体裁撤——执行器需要独立项目承载（凭据/沙箱/flag 维护成本不成熟）。**保留 W1 纯任务规划语义**：阶段即任务、依赖自动翻译、闸门批红、拉取接力。已裁撤部分（本文 §2 通道 B、§4 执行器适配层、§13 W2、§14 W3）仅作历史存档，完整实现存于 git 748315a；v19 迁移已 DROP workflow_runs 过渡表。
 - 提出：2026-12-22
 - 影响面：新增 `server/utils/workflow-engine/` / 新增 MCP `workflow` 工具 / `server/api/workflows` / 前端工作流视图 / 任务服务扩展（artifact 契约）
 - 前置依赖：RFC-002（tasks/projects 表、workspace_task MCP 工具、认领租约）已落地
